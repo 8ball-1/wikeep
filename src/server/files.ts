@@ -4,6 +4,7 @@ import { strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { type Access, type Actor, Fail, log } from './core.ts';
 import { type Db, newId } from './db.ts';
 import type { Pages } from './pages.ts';
+import { headingId } from '../shared/text.ts';
 
 const TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
@@ -179,7 +180,13 @@ export function importZip(db: Db, pages: Pages, files: Files, actor: Actor, spac
       };
       const body = doc.body
         .replace(/!\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]/g, (m, t) => { const url = attach(t.trim()); return url ? `![${t.trim().split('/').pop()}](${url})` : m; })
-        .replace(/\[\[([^\]|#\n]+)(#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g, (m, t, _h, label) => { const to = byTitle.get(t.trim().split('/').pop()!.toLowerCase()); return to ? `[${label ?? t.trim()}](/p/${to.id})` : m; })
+        .replace(/\[\[([^\]|#\n]+)(#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g, (m, t, h, label) => {
+          const to = byTitle.get(t.trim().split('/').pop()!.toLowerCase());
+          // "#Part#Smaller part" leads to the last one. "#^id" is a paragraph in Obsidian, and Wikeep has no address for that.
+          const heading = h?.split('#').pop()!.trim();
+          const at = heading && !heading.startsWith('^') ? headingId(heading) : '';
+          return to ? `[${label ?? t.trim()}](/p/${to.id}${at ? `#${at}` : ''})` : m;
+        })
         .replace(/\]\((<[^>\n]+>|[^)\s]+)((?:\s+"[^"\n]*")?)\)/g, (m, raw: string, extra: string) => {
           const target = decodeSafe(raw.replace(/^<|>$/g, ''));
           if (/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) return m;
