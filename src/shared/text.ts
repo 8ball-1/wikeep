@@ -83,3 +83,11 @@ export function freshness(p: { review_days: number | null; checked_at: number | 
 }
 
 export const slug = (title: string) => title.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+function withoutTags(s: string) {
+  let before: string;
+  do { before = s; s = s.replace(/<[^>]+>/g, ''); } while (s !== before);
+  return s;
+}
+/** The address of a heading on its page: "Time off" is time-off. */
+export const headingId = (text: string) => withoutTags(text.toLowerCase()).replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
