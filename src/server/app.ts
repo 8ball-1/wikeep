@@ -1,21 +1,26 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
-import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompressSync, constants, gzip, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { Access, type Actor, Fail, People, SESSION_DAYS, checkPassword, goodEmail, goodPassword, goodText, hashPassword, log, notFound, secret, sha } from './core.ts';
 import { type Db, newId } from './db.ts';
 import { join as joinPath } from 'node:path';
 import { type AskSettings, NO_ASK, ask } from './ask.ts';
-import { Files, backup, exportSpace, importZip, zip } from './files.ts';
+import { Copies } from './copies.ts';
+import { Files, exportSpace, importZip, store } from './files.ts';
 import { Live } from './live.ts';
 import { Mcp } from './mcp.ts';
-import { type Event, Pages } from './pages.ts';
+import { Events } from './events.ts';
+import { Pages, Ready } from './pages.ts';
+import { Readers } from './readers.ts';
 import { HOOK_EVENTS, Hooks, Mail, type MailSettings, NO_MAIL, mailNotices, message, slackCommand } from './outgoing.ts';
 import { Plugins } from './plugins.ts';
 import { type Directory, NO_DIRECTORY, type Provider, SignOn, askDirectory, checkSecondStep, newRecoveryCodes, newTotpSecret, totpCode, welcome } from './signin.ts';
 import { WELCOME } from './welcome.ts';
+import { ZipWriter } from './zip.ts';
 import { setTask } from '../shared/text.ts';
 
 export interface Options {
@@ -26,11 +31,16 @@ export interface Options {
   publicUrl?: string;
   trustProxy?: boolean;
   maxUploadMb?: number;
+  /** The program itself, which makes full copies in a process of its own. */
+  program?: string;
+  /** The thread that answers heavy questions. */
+  reader?: URL;
 }
 interface Ctx { req: IncomingMessage; res: ServerResponse; url: URL; p: string[]; actor: Actor; ip: string; base: string }
 type Handler = (c: Ctx) => unknown | Promise<unknown>;
 
 const DAY = 86_400_000;
+const MAX_IMPORT = 4 * 1024 * 1024 * 1024;
 const COOKIE = 'wikeep';
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -40,7 +50,8 @@ export function createApp(db: Db, opts: Options) {
   const live = new Live(db, access);
   const pages = new Pages(db, access, live);
   const files = new Files(db, access);
-  const mcp = new Mcp(db, access, pages, live, opts.version);
+  const readers = new Readers(pages, db, opts.reader);
+  const mcp = new Mcp(db, access, pages, live, readers, opts.version);
   const signOn = new SignOn(db);
   const mail = new Mail(db);
   const plugins = new Plugins(db, opts.pluginDir ?? joinPath(opts.publicDir, '..', 'plugins'));
@@ -51,6 +62,12 @@ export function createApp(db: Db, opts: Options) {
   const hooks = new Hooks(db, home);
   pages.happened = (...a) => hooks.happened(...a);
   const maxUpload = (opts.maxUploadMb ?? 50) * 1024 * 1024;
+  const copies = new Copies(db, opts.program);
+  /** For things that are on their way in. Whatever a crash left there is of no use. */
+  const waiting = join(db.dir, 'tmp');
+  rmSync(waiting, { recursive: true, force: true });
+  mkdirSync(waiting);
+  files.remove(pages.dropBatch());
   if (!db.setting('key')) db.setSetting('key', randomBytes(32).toString('hex'));
   const signingKey = db.setting('key')!;
 
@@ -59,43 +76,44 @@ export function createApp(db: Db, opts: Options) {
   /** Only someone who can see the server's own output can claim a brand-new wiki. */
   const setupCode = secret().slice(0, 12);
 
-  // ---------- telling open browsers about changes ----------
-  const streams = new Set<{ res: ServerResponse; userId: string }>();
-  pages.emit = (e: Event) => {
-    if (e.type === 'tree' || e.type === 'spaces') live.recheck((id) => people.byId(id));
-    for (const s of streams) {
-      const user = people.byId(s.userId);
-      if (!user || user.disabled) { s.res.end(); continue; }
-      if (e.type === 'notices' ? e.user !== user.id : e.type !== 'spaces' && !access.space(user, e.space)) continue;
-      s.res.write(`data: ${JSON.stringify(e)}\n\n`);
-    }
+  const events = new Events(db, access, people, pages, () => live.recheck((id) => people.byId(id)));
+  pages.emit = (e) => events.emit(e);
+
+  // ---------- things that happen by themselves ----------
+  /** A job that fails says so in the log and is tried again next time. It never stops the wiki. */
+  const every = (ms: number, what: string, run: () => unknown) => {
+    let busy = false;
+    const t = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      void (async () => run())().catch((e) => console.error(`${what} did not work this time: ${(e as Error).message}`)).finally(() => { busy = false; });
+    }, ms);
+    t.unref();
+    return t;
   };
-  const pulse = setInterval(() => { for (const s of streams) s.res.write(':\n\n'); }, 25_000);
-  pulse.unref();
-  const reminder = setInterval(() => pages.remind(), 3_600_000);
-  reminder.unref();
-  let busy = false;
-  const postman = setInterval(() => {
-    if (busy) return;
-    busy = true;
-    void Promise.all([hooks.flush(), mailNotices(db, pages, people, mail, home())]).catch((e) => console.error(e)).finally(() => { busy = false; });
-  }, 20_000);
-  postman.unref();
-  const nightly = setInterval(() => dailyCopy(), 1_800_000);
-  nightly.unref();
-  const firstReminder = setTimeout(() => pages.remind(), 5_000);
+  const timers = [
+    every(3_600_000, 'Reminding people about checks', () => pages.remind()),
+    every(20_000, 'Sending messages', () => Promise.all([hooks.flush(), mailNotices(db, pages, people, mail, home())])),
+    every(1_800_000, 'The daily copy', () => copies.daily()),
+    every(6 * 3_600_000, 'Tidying up', () => { db.raw.exec('PRAGMA optimize'); files.remove(files.check().spare); }),
+  ];
+  const firstReminder = setTimeout(() => { try { pages.remind(); } catch (e) { console.error(e); } }, 5_000);
   firstReminder.unref();
 
-  // ---------- copies made every day ----------
-  const copies = () => (existsSync(join(db.dir, 'backups')) ? readdirSync(join(db.dir, 'backups')).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).sort() : []);
-  const dailyCopy = (force = false) => {
-    const { daily, keep } = db.json('copies', { daily: false, keep: 7 });
-    const today = new Date().toISOString().slice(0, 10);
-    if (!(daily || force) || (!force && copies().includes(today))) return;
-    const dir = join(db.dir, 'backups', today);
-    rmSync(dir, { recursive: true, force: true });
-    try { backup(db, dir); } catch (e) { console.error(`The daily copy failed: ${(e as Error).message}`); if (force) throw new Fail(500, 'The copy failed. The details are in the server log.'); return; }
-    for (const old of copies().slice(0, -Math.max(1, keep))) rmSync(join(db.dir, 'backups', old), { recursive: true, force: true });
+  // ---------- long jobs, such as an import ----------
+  interface Job { id: string; user: string; done: number; total: number; result?: unknown; error?: string; ended?: number; wait: Promise<unknown> }
+  const jobs = new Map<string, Job>();
+  const startJob = (user: string, run: (say: (done: number, total: number) => void) => Promise<unknown>): Job => {
+    for (const [k, j] of jobs) if (j.ended && Date.now() - j.ended > 3_600_000) jobs.delete(k);
+    const job: Job = { id: newId(16), user, done: 0, total: 0, wait: Promise.resolve() };
+    job.wait = run((done, total) => { job.done = Math.round(done); job.total = total; }).then((r) => { job.result = r; return r; }, (e) => {
+      if (!(e instanceof Fail)) console.error(e);
+      job.error = e instanceof Fail ? e.message : 'Something went wrong on the server. The details are in its log.';
+      throw e;
+    }).finally(() => { job.ended = Date.now(); });
+    job.wait.catch(() => {});
+    jobs.set(job.id, job);
+    return job;
   };
 
   // ---------- limits on guessing ----------
@@ -160,7 +178,7 @@ export function createApp(db: Db, opts: Options) {
   const on = (method: string, path: string, run: Handler, open = false) => routes.push({ method, head: method === 'GET' && !GET_ONLY.has(path), test: new RegExp(`^${path.replace(/:\w+/g, '([A-Za-z0-9_-]+)')}$`), open, run });
   const anyone = (method: string, path: string, run: Handler) => on(method, path, run, true);
 
-  anyone('GET', '/healthz', () => { db.get('SELECT 1'); return { ok: true }; });
+  anyone('GET', '/healthz', () => { db.get('SELECT 1'); return live.trouble ? { ok: true, saving: false } : { ok: true }; });
 
   anyone('GET', '/api/me', (c) => {
     if (empty()) return { setup: true };
@@ -386,7 +404,7 @@ export function createApp(db: Db, opts: Options) {
     const everyone = c.actor.user.role !== 'guest';
     const admin = c.actor.user.role === 'owner' || c.actor.user.role === 'admin';
     return db.all<any>('SELECT id, name, email, color, role, disabled FROM users ORDER BY name COLLATE NOCASE').filter((u) => admin || !u.disabled)
-      .filter((u) => everyone || u.id === c.actor.user.id || [...access.spaces(c.actor.user).keys()].some((s) => pages.canSee(u.id, s)))
+      .filter((u) => everyone || pages.maySee(c.actor, u.id))
       .map((u) => ({ id: u.id, name: u.name, color: u.color, role: u.role, ...(everyone ? { email: u.email } : {}), ...(admin ? { disabled: !!u.disabled } : {}) }));
   });
   on('PATCH', '/api/people/:id', async (c) => {
@@ -521,6 +539,12 @@ export function createApp(db: Db, opts: Options) {
     access.needSpace(c.actor, c.p[0]!, 1);
     return db.all('SELECT u.id, u.name, u.color, u.role team, m.role FROM space_members m JOIN users u ON u.id = m.user_id WHERE m.space_id = ? AND u.disabled = 0 ORDER BY u.name COLLATE NOCASE', c.p[0]!);
   });
+  /** Everyone who can open a space, for choosing someone. */
+  on('GET', '/api/spaces/:id/people', (c) => {
+    access.needSpace(c.actor, c.p[0]!, 1);
+    return db.all(`SELECT u.id, u.name, u.color FROM users u WHERE u.disabled = 0 AND ((u.role <> 'guest' AND EXISTS (SELECT 1 FROM spaces WHERE id = ? AND private = 0))
+      OR u.id IN (SELECT user_id FROM space_members WHERE space_id = ?) OR u.id IN (SELECT m.user_id FROM space_groups g JOIN group_members m ON m.group_id = g.group_id WHERE g.space_id = ?)) ORDER BY u.name COLLATE NOCASE`, c.p[0]!, c.p[0]!, c.p[0]!);
+  });
   on('PUT', '/api/spaces/:id/members/:user', async (c) => {
     const [id, userId] = c.p as [string, string];
     access.needSpace(c.actor, id, 3);
@@ -555,19 +579,34 @@ export function createApp(db: Db, opts: Options) {
     pages.emit({ type: 'spaces' });
     return { ok: true };
   });
-  on('GET', '/api/spaces/:id/map', (c) => pages.map(c.actor, c.p[0]!));
-  on('GET', '/api/spaces/:id/tree', (c) => pages.tree(c.actor, c.p[0]!));
+  on('GET', '/api/spaces/:id/map', (c) => readers.map(c.actor, c.p[0]!));
+  on('GET', '/api/spaces/:id/tree', (c) => pages.treeAnswer(c.actor, c.p[0]!));
   on('GET', '/api/spaces/:id/trash', (c) => pages.trashed(c.actor, c.p[0]!));
-  on('GET', '/api/spaces/:id/export', (c) => {
+  on('GET', '/api/spaces/:id/export', async (c) => {
     access.needSpace(c.actor, c.p[0]!, 1);
     const name = db.get<any>('SELECT name FROM spaces WHERE id = ?', c.p[0]!)!.name;
-    const data = zip(exportSpace(db, files, c.p[0]!));
     log(db, c.actor, 'space.exported', name, c.ip);
-    c.res.writeHead(200, { 'content-type': 'application/zip', 'content-length': data.length, 'content-disposition': `attachment; filename="export.zip"; filename*=UTF-8''${encodeURIComponent(name)}.zip` }).end(data);
+    c.res.writeHead(200, { 'content-type': 'application/zip', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="export.zip"; filename*=UTF-8''${encodeURIComponent(name)}.zip` });
+    const zip = new ZipWriter(async (part) => {
+      if (c.res.destroyed) throw new Fail(400, 'The download was stopped.');
+      if (!c.res.write(part)) await new Promise<void>((r) => { const on = () => { c.res.off('drain', on); c.res.off('close', on); r(); }; c.res.on('drain', on); c.res.on('close', on); });
+    });
+    for await (const e of exportSpace(db, files, c.p[0]!, access.filter(c.actor.user))) if (e.file) await zip.file(e.path, files.open(e.file.id), e.file.size, e.at); else await zip.text(e.path, e.text!, e.at);
+    await zip.end();
+    c.res.end();
   });
   on('POST', '/api/spaces/:id/import', async (c) => {
-    access.needSpace(c.actor, c.p[0]!, 2);
-    return importZip(db, pages, files, { ...c.actor, via: 'import' }, c.p[0]!, c.url.searchParams.get('parent'), await read(c.req, Math.max(maxUpload, 500 * 1024 * 1024)));
+    const parent = c.url.searchParams.get('parent');
+    if (parent) access.page(c.actor, parent, 2); else access.needSpace(c.actor, c.p[0]!, 2);
+    const from = join(waiting, `${newId(16)}.zip`);
+    try { await store(c.req, from, Math.max(maxUpload, MAX_IMPORT)); } catch (e) { rmSync(from, { force: true }); throw e; }
+    const job = startJob(c.actor.user.id, (say) => importZip(db, pages, files, { ...c.actor, via: 'import' }, c.p[0]!, parent, from, say).finally(() => rmSync(from, { force: true })));
+    return c.url.searchParams.has('later') ? { job: job.id } : job.wait;
+  });
+  on('GET', '/api/jobs/:id', (c) => {
+    const j = jobs.get(c.p[0]!);
+    if (!j || j.user !== c.actor.user.id) throw notFound('That job');
+    return { done: j.done, total: j.total, ended: !!j.ended, result: j.result, error: j.error };
   });
 
   // pages
@@ -584,6 +623,8 @@ export function createApp(db: Db, opts: Options) {
   on('DELETE', '/api/pages/:id', (c) => { pages.trash(c.actor, c.p[0]!); return { ok: true }; });
   on('POST', '/api/pages/:id/restore', (c) => { pages.restore(c.actor, c.p[0]!); return { ok: true }; });
   on('DELETE', '/api/pages/:id/forever', (c) => { full(c.actor); files.remove(pages.erase(c.actor, c.p[0]!)); return { ok: true }; });
+  on('GET', '/api/pages/:id/limits', (c) => pages.limits(c.actor, c.p[0]!));
+  on('PUT', '/api/pages/:id/limits', async (c) => ({ links: pages.setLimits(c.actor, c.p[0]!, await json(c), c.ip) }));
   on('POST', '/api/pages/:id/check', (c) => { pages.stamp(c.actor, c.p[0]!); return { ok: true }; });
   on('PUT', '/api/pages/:id/star', async (c) => {
     access.page(c.actor, c.p[0]!);
@@ -600,8 +641,9 @@ export function createApp(db: Db, opts: Options) {
   on('GET', '/api/pages/:id/history/:rev', (c) => pages.version(c.actor, c.p[0]!, Number(c.p[1])));
   on('POST', '/api/pages/:id/history/:rev', (c) => { pages.goBack(c.actor, c.p[0]!, Number(c.p[1])); return { ok: true }; });
   on('POST', '/api/pages/:id/files', async (c) => {
-    access.page(c.actor, c.p[0]!, 2);
-    return files.add(c.actor, c.p[0]!, c.url.searchParams.get('name') ?? 'file', await read(c.req, maxUpload));
+    const f = await files.receive(c.actor, c.p[0]!, c.url.searchParams.get('name') ?? 'file', c.req, maxUpload);
+    pages.finder.now(c.p[0]!);
+    return f;
   });
   on('GET', '/api/pages/:id/comments', (c) => pages.comments(c.actor, c.p[0]!));
   on('POST', '/api/pages/:id/comments', async (c) => ({ id: pages.comment(c.actor, c.p[0]!, await json(c)) }));
@@ -616,7 +658,7 @@ export function createApp(db: Db, opts: Options) {
     limit(`ask:${c.actor.user.id}`, 60);
     const b = await json(c);
     const before = Array.isArray(b.before) ? b.before.filter((x: any) => typeof x?.q === 'string' && typeof x?.a === 'string') : [];
-    await ask(db, pages, c.actor, goodText(b.question, 'Question', 2000), before, c.res);
+    await ask(db, readers, c.actor, goodText(b.question, 'Question', 2000), before, c.res);
   });
 
   // chat apps and webhooks
@@ -649,7 +691,7 @@ export function createApp(db: Db, opts: Options) {
     return { ok: true };
   });
   on('DELETE', '/api/hooks/:id', (c) => { access.admin(c.actor); db.run('DELETE FROM hooks WHERE id = ?', c.p[0]!); log(db, c.actor, 'hook.removed', '', c.ip); return { ok: true }; });
-  anyone('POST', '/api/slack/command', async (c) => { limit(`slack:${c.ip}`, 600); return slackCommand(pages, db.setting('slackSecret') ?? '', c.req.headers, (await read(c.req, 100_000)).toString('utf8'), home()); });
+  anyone('POST', '/api/slack/command', async (c) => { limit(`slack:${c.ip}`, 600); return slackCommand(readers, db.setting('slackSecret') ?? '', c.req.headers, (await read(c.req, 100_000)).toString('utf8'), home()); });
 
   // running the wiki
   const hidden = (o: any, key: string) => ({ ...o, [key]: undefined, [`${key}Set`]: !!o[key] });
@@ -657,7 +699,7 @@ export function createApp(db: Db, opts: Options) {
     access.admin(c.actor);
     const isOwner = c.actor.user.role === 'owner';
     return {
-      base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), copies: { ...db.json('copies', { daily: false, keep: 7 }), have: copies().reverse(), where: join(db.dir, 'backups') },
+      base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), copies: { ...copies.settings, have: copies.list(), where: copies.where, busy: !!copies.busy, trouble: copies.trouble },
       ...(isOwner ? { sso: signOn.list().map((p) => hidden(p, 'clientSecret')), ssoOnly: ssoOnly(), directory: hidden(directory(), 'bindPassword'), ask: hidden(db.json('ask', NO_ASK), 'key'), slack: !!db.setting('slackSecret'), css: db.setting('css') ?? '', plugins: plugins.list() } : {}),
       counts: db.get('SELECT (SELECT count(*) FROM pages WHERE trashed_at IS NULL) pages, (SELECT count(*) FROM users WHERE disabled = 0) people, (SELECT count(*) FROM files) files, (SELECT coalesce(sum(size), 0) FROM files) bytes, (SELECT count(*) FROM revisions) versions, (SELECT count(DISTINCT user_id) FROM visits WHERE at > ?) active', Date.now() - 30 * DAY),
     };
@@ -682,7 +724,7 @@ export function createApp(db: Db, opts: Options) {
       const keep = Number(b.keep);
       if (!Number.isInteger(keep) || keep < 1 || keep > 365) throw new Fail(400, 'Keep between 1 and 365 copies.');
       db.setSetting('copies', JSON.stringify({ daily: flag(b.daily), keep }));
-    } else if (part === 'copynow') dailyCopy(true);
+    } else if (part === 'copynow') await copies.make().catch((e) => { throw new Fail(500, `The copy failed: ${(e as Error).message}`); });
     else if (part === 'sso') {
       const old = signOn.list();
       const list: Provider[] = (Array.isArray(b.list) ? b.list : []).slice(0, 10).map((p: any) => {
@@ -724,12 +766,12 @@ export function createApp(db: Db, opts: Options) {
   anyone('GET', '/custom.css', (c) => { c.res.writeHead(200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': c.url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'no-cache' }).end(db.setting('css') ?? ''); });
 
   // finding things
-  on('GET', '/api/search', (c) => { const q = c.url.searchParams; return pages.search(c.actor, q.get('q') ?? '', { space: q.get('space') ?? undefined, tag: q.get('tag') ?? undefined, limit: Number(q.get('limit')) || 20 }); });
+  on('GET', '/api/search', (c) => { const q = c.url.searchParams; return readers.search(c.actor, q.get('q') ?? '', { space: q.get('space') ?? undefined, tag: q.get('tag') ?? undefined, limit: Number(q.get('limit')) || 20 }); });
   on('GET', '/api/home', (c) => pages.home(c.actor));
-  on('GET', '/api/care', (c) => pages.care(c.actor));
+  on('GET', '/api/care', (c) => readers.care(c.actor));
   on('GET', '/api/templates', (c) => {
-    const ok = access.spaces(c.actor.user);
-    return db.all<any>('SELECT id, title, icon, space_id FROM pages WHERE is_template = 1 AND trashed_at IS NULL ORDER BY title').filter((t) => ok.has(t.space_id)).map((t) => ({ id: t.id, title: t.title, icon: t.icon }));
+    const can = access.filter(c.actor.user);
+    return db.all(`SELECT p.id, p.title, p.icon FROM pages p INDEXED BY pages_templates WHERE p.is_template = 1 AND p.trashed_at IS NULL AND ${can.sql} ORDER BY p.title`, ...can.args);
   });
   on('GET', '/api/notices', (c) => pages.notices(c.actor.user));
   on('POST', '/api/notices/read', (c) => { db.run('UPDATE notices SET read = 1 WHERE user_id = ?', c.actor.user.id); return { ok: true }; });
@@ -737,9 +779,7 @@ export function createApp(db: Db, opts: Options) {
     full(c.actor);
     c.res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     c.res.write('retry: 2000\n\n');
-    const s = { res: c.res, userId: c.actor.user.id };
-    streams.add(s);
-    c.req.on('close', () => streams.delete(s));
+    events.add(c.res, c.actor.user.id, c.actor.session ?? '');
   });
 
   // public links
@@ -756,7 +796,7 @@ export function createApp(db: Db, opts: Options) {
     const password = b.password ? await hashPassword(goodText(b.password, 'Password', 200, 4)) : null;
     const id = secret().slice(0, 24);
     db.run('INSERT INTO shares VALUES (?, ?, ?, ?, ?, ?, ?)', id, page.id, flag(b.subpages) ? 1 : 0, password, days ? Date.now() + days * DAY : null, c.actor.user.id, Date.now());
-    log(db, c.actor, 'share.created', page.title, c.ip);
+    log(db, c.actor, 'share.created', pages.publicName(page), c.ip);
     return { link: `${c.base}/s/${id}` };
   });
   on('DELETE', '/api/shares/:id', (c) => {
@@ -765,14 +805,14 @@ export function createApp(db: Db, opts: Options) {
     if (!s) throw notFound('That link');
     const page = access.page(c.actor, s.page_id, 2, true);
     db.run('DELETE FROM shares WHERE id = ?', c.p[0]!);
-    log(db, c.actor, 'share.removed', page.title, c.ip);
+    log(db, c.actor, 'share.removed', pages.publicName(page), c.ip);
     return { ok: true };
   });
 
   /** Shows that this browser gave the right password. The password of a link never changes, so its id is enough. */
   const shareProof = (s: any) => createHmac('sha256', signingKey).update(`share:${s.id}`).digest('base64url');
   const openShare = (req: IncomingMessage, id: string, checkLock = true) => {
-    const s = db.get<any>('SELECT s.*, p.space_id FROM shares s JOIN pages p ON p.id = s.page_id WHERE s.id = ? AND (s.expires_at IS NULL OR s.expires_at > ?) AND p.trashed_at IS NULL', id, Date.now());
+    const s = db.get<any>('SELECT s.*, p.space_id, p.guard FROM shares s JOIN pages p ON p.id = s.page_id WHERE s.id = ? AND (s.expires_at IS NULL OR s.expires_at > ?) AND p.trashed_at IS NULL', id, Date.now());
     if (!s) throw new Fail(404, 'This link has expired or was turned off.');
     if (checkLock && s.password) {
       const given = Buffer.from(cookies(req)[`wk_share_${id}`] ?? '');
@@ -781,7 +821,9 @@ export function createApp(db: Db, opts: Options) {
     }
     return s;
   };
-  const inShare = (s: any, pageId: string) => pageId === s.page_id || (!!s.subpages && !!db.get('WITH RECURSIVE d(id) AS (SELECT ? UNION SELECT p.id FROM pages p JOIN d ON p.parent_id = d.id WHERE p.trashed_at IS NULL) SELECT 1 FROM d WHERE id = ?', s.page_id, pageId));
+  /** The shared page and what is inside it, but never a page inside that only some people may open. */
+  const SHARED = 'WITH RECURSIVE d(id) AS (SELECT ? UNION SELECT p.id FROM pages p JOIN d ON p.parent_id = d.id WHERE p.trashed_at IS NULL AND p.guard IS ?)';
+  const inShare = (s: any, pageId: string) => pageId === s.page_id || (!!s.subpages && !!db.get(`${SHARED} SELECT 1 FROM d WHERE id = ?`, s.page_id, s.guard, pageId));
   anyone('GET', '/api/shared/:id', (c) => {
     limit(`shared:${c.ip}`, 600);
     const s = openShare(c.req, c.p[0]!);
@@ -789,7 +831,7 @@ export function createApp(db: Db, opts: Options) {
     if (!inShare(s, id)) throw notFound();
     const p = db.get<any>('SELECT id, title, icon, updated_at FROM pages WHERE id = ? AND trashed_at IS NULL', id);
     if (!p) throw notFound();
-    const tree = s.subpages ? db.all<any>('WITH RECURSIVE d(id) AS (SELECT ? UNION SELECT p.id FROM pages p JOIN d ON p.parent_id = d.id WHERE p.trashed_at IS NULL) SELECT p.id, p.title, p.icon, p.parent_id parent FROM pages p JOIN d ON d.id = p.id ORDER BY p.position, p.n', s.page_id).map((x) => ({ ...x, parent: x.id === s.page_id ? null : x.parent })) : [];
+    const tree = s.subpages ? db.all<any>(`${SHARED} SELECT p.id, p.title, p.icon, p.parent_id parent FROM d CROSS JOIN pages p ON p.id = d.id ORDER BY p.position, p.n`, s.page_id, s.guard).map((x) => ({ ...x, parent: x.id === s.page_id ? null : x.parent })) : [];
     return { team: db.setting('team'), ...look(), root: s.page_id, tree, page: { id: p.id, title: p.title, icon: p.icon, updatedAt: p.updated_at, body: live.text(p.id) } };
   });
   anyone('POST', '/api/shared/:id', async (c) => {
@@ -829,7 +871,7 @@ export function createApp(db: Db, opts: Options) {
     }
     let msg: unknown;
     try { msg = JSON.parse((await read(c.req, 8 * 1024 * 1024)).toString('utf8')); } catch (e) { if (e instanceof Fail) throw e; msg = null; }
-    const out = mcp.handle({ ...a, via: 'ai' }, c.req.headers, msg, c.base);
+    const out = await mcp.handle({ ...a, via: 'ai' }, c.req.headers, msg, c.base);
     if (out.body) c.res.writeHead(out.status, { 'content-type': 'application/json' }).end(JSON.stringify(out.body)); else c.res.writeHead(out.status).end();
   });
   for (const m of ['GET', 'DELETE']) anyone(m, '/mcp', (c) => { c.res.writeHead(405, { allow: 'POST' }).end(); });
@@ -865,6 +907,16 @@ export function createApp(db: Db, opts: Options) {
 
   const ipOf = (req: IncomingMessage) => (opts.trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim()) || req.socket.remoteAddress || '';
 
+  /** Answers with JSON, packed when it is long enough to be worth it. */
+  async function sendJson(req: IncomingMessage, res: ServerResponse, value: unknown) {
+    const ready = value instanceof Ready ? value : null;
+    const text = ready ? ready.text : JSON.stringify(value);
+    const head = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+    if (text.length < 1400 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) { res.writeHead(200, head).end(text); return; }
+    const body = ready ? (ready.packed ??= gzipSync(text)) : text.length < 60_000 ? gzipSync(text, { level: 2 }) : await promisify<string, object, Buffer>(gzip)(text, { level: 2 });
+    if (!res.destroyed) res.writeHead(200, { ...head, 'content-encoding': 'gzip', 'content-length': body.length, vary: 'accept-encoding' }).end(body);
+  }
+
   async function answer(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'same-origin');
@@ -875,6 +927,7 @@ export function createApp(db: Db, opts: Options) {
     const method = req.method ?? 'GET';
     const isApi = url.pathname.startsWith('/api/') || url.pathname === '/mcp';
     try {
+      db.look();
       if (method !== 'GET' && method !== 'HEAD' && !sameSite(req)) throw new Fail(403, 'That request came from another website.');
       for (const r of routes) {
         if (r.method !== method && !(method === 'HEAD' && r.head)) continue;
@@ -885,8 +938,7 @@ export function createApp(db: Db, opts: Options) {
         if (actor?.scope === 'read' && method !== 'GET' && method !== 'HEAD') throw new Fail(403, 'This access key can only read.');
         const out = await r.run({ req, res, url, p: m.slice(1), actor: actor!, ip: ipOf(req), base: baseUrl(req) });
         if (!res.headersSent && !res.writableEnded) {
-          const body = JSON.stringify(out ?? { ok: true });
-          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
+          await sendJson(req, res, out ?? { ok: true });
         }
         return;
       }
@@ -895,10 +947,13 @@ export function createApp(db: Db, opts: Options) {
       if (url.pathname !== '/' && url.pathname !== '/index.html' && sendAsset(req, res, url.pathname.slice(1), url.pathname.startsWith('/app/'))) return;
       if (/\.\w{2,5}$/.test(url.pathname) || !sendAsset(req, res, 'index.html', false)) throw new Fail(404, 'There is nothing at this address.');
     } catch (e) {
-      const known = e instanceof Fail;
-      if (!known) console.error(e);
+      // They closed the tab or lost their connection. Nobody is left to answer.
+      if (/^(ECONNRESET|ERR_STREAM_PREMATURE_CLOSE|EPIPE)$/.test((e as any)?.code)) { res.destroy(); return; }
+      // A full or failing disk is not the visitor's fault, and not a mystery either.
+      const known = e instanceof Fail ? e : /database or disk is full|disk I\/O error|readonly database|ENOSPC|EROFS/.test((e as Error)?.message) ? new Fail(507, 'The server cannot save this right now. Its disk may be full.') : null;
+      if (known !== e) console.error(e);
       if (res.headersSent) { res.destroy(); return; }
-      res.writeHead(known ? e.status : 500, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: known ? e.message : 'Something went wrong on the server. The details are in its log.' }));
+      res.writeHead(known?.status ?? 500, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: known?.message ?? 'Something went wrong on the server. The details are in its log.' }));
     }
   }
 
@@ -910,22 +965,22 @@ export function createApp(db: Db, opts: Options) {
     const id = /^\/live\/([a-z0-9]+)$/.exec(req.url ?? '')?.[1];
     if (!id) return refuse('404 Not Found');
     if (!req.headers.origin || !sameSite(req)) return refuse('403 Forbidden');
+    db.look();
     const actor = identify(req);
     if (!actor || actor.scope !== 'full') return refuse('401 Unauthorized');
     try { access.page(actor, id); } catch { return refuse('404 Not Found'); }
-    sockets.handleUpgrade(req, socket, head, (ws) => { try { live.join(ws, req, actor, id); } catch { ws.close(1011); } });
+    sockets.handleUpgrade(req, socket, head, (ws) => { try { live.join(ws, actor, id); } catch { ws.close(1011); } });
   });
 
   return {
     server, setupCode, needsSetup: empty, pages, access, live, hooks,
     async close() {
-      clearInterval(pulse);
-      clearInterval(reminder);
+      timers.forEach(clearInterval);
       clearTimeout(firstReminder);
-      clearInterval(postman);
-      clearInterval(nightly);
       live.stop();
-      for (const s of streams) s.res.end();
+      pages.stop();
+      await readers.stop();
+      events.stop();
       server.closeAllConnections();
       await new Promise((done) => server.close(done));
       db.close();

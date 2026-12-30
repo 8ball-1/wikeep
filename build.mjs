@@ -9,7 +9,7 @@ const define = { VERSION: JSON.stringify(pkg.version) };
 const banner = "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);";
 
 const server = {
-  entryPoints: { wikeep: 'src/server/main.ts' }, outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node22',
+  entryPoints: { wikeep: 'src/server/main.ts', reader: 'src/server/reader.ts' }, outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node22',
   splitting: true, chunkNames: 'server/[name]-[hash]', define, banner: { js: banner }, minifySyntax: true, legalComments: 'none', external: ['bufferutil', 'utf-8-validate'],
 };
 /** The drawing library fetches its fonts from another website when it cannot find them. A private wiki should never do that, so it only gets ours. */

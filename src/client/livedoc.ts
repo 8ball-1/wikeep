@@ -5,7 +5,7 @@ import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
 import { t } from './lib.ts';
 
-export type LiveStatus = 'connecting' | 'saving' | 'saved' | 'offline';
+export type LiveStatus = 'connecting' | 'saving' | 'saved' | 'offline' | 'trouble';
 
 /** The page text while it is being edited, shared with everyone else who has it open. */
 export class LiveDoc {
@@ -26,7 +26,7 @@ export class LiveDoc {
       enc.writeVarUint(e, 0);
       sync.writeUpdate(e, update);
       this.send(e);
-      this.mark(this.ws?.readyState === 1 ? 'saving' : 'offline');
+      if (this.status !== 'trouble' || this.ws?.readyState !== 1) this.mark(this.ws?.readyState === 1 ? 'saving' : 'offline');
     });
     this.presence.on('update', ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => {
       if (origin === this) return;
@@ -40,7 +40,7 @@ export class LiveDoc {
 
   private send(e: enc.Encoder) { if (this.ws?.readyState === 1) this.ws.send(enc.toUint8Array(e) as Uint8Array<ArrayBuffer>); }
   private mark(s: LiveStatus) { if (s !== this.status) { this.status = s; this.onChange(); } }
-  get unsaved() { return this.status === 'saving' || (this.status === 'offline' && this.ready); }
+  get unsaved() { return this.status === 'saving' || this.status === 'trouble' || (this.status === 'offline' && this.ready); }
 
   private connect() {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live/${this.pageId}`);
@@ -78,7 +78,7 @@ export class LiveDoc {
       } else if (kind === 2) {
         const stored = Y.decodeStateVector(dec.readVarUint8Array(d)).get(this.doc.clientID) ?? 0;
         if (stored >= this.mine()) this.mark('saved');
-      }
+      } else if (kind === 3) this.mark('trouble');
     };
     ws.onclose = (e) => {
       if (this.stopped) return;

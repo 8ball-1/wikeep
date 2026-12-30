@@ -3,6 +3,7 @@ import { createTransport } from 'nodemailer';
 import { type Actor, Fail, type People, type User } from './core.ts';
 import type { Db } from './db.ts';
 import type { Pages } from './pages.ts';
+import type { Readers } from './readers.ts';
 
 // ---------- email ----------
 
@@ -38,7 +39,7 @@ const SAY: Record<string, (who: string, title: string) => string> = {
 /** Emails people about notices they have not seen, a few minutes later and all in one message. */
 export async function mailNotices(db: Db, pages: Pages, people: People, mail: Mail, base: string, wait = 180_000) {
   if (!mail.on) return;
-  const waiting = db.all<{ user_id: string }>('SELECT DISTINCT n.user_id FROM notices n JOIN users u ON u.id = n.user_id WHERE n.read = 0 AND n.mailed = 0 AND n.at < ? AND u.email_notices = 1 AND u.disabled = 0', Date.now() - wait);
+  const waiting = db.all<{ user_id: string }>('SELECT DISTINCT n.user_id FROM notices n INDEXED BY notices_waiting JOIN users u ON u.id = n.user_id WHERE n.read = 0 AND n.mailed = 0 AND n.at < ? AND u.email_notices = 1 AND u.disabled = 0', Date.now() - wait);
   for (const { user_id } of waiting) {
     const user = people.byId(user_id)!;
     // Access is checked again now: a title must not reach someone who has since lost the page.
@@ -83,8 +84,9 @@ export class Hooks {
 
   /** Queues a message for every hook that wants it. Private spaces are only sent where someone chose that space by name. */
   happened(event: HookEvent, pageId: string, who: string, via: string, text = '') {
-    const p = this.db.get<any>('SELECT p.title, p.space_id, s.name space, s.private FROM pages p JOIN spaces s ON s.id = p.space_id WHERE p.id = ?', pageId);
-    if (!p || via === 'import') return;
+    const p = this.db.get<any>('SELECT p.title, p.space_id, p.guard, s.name space, s.private FROM pages p JOIN spaces s ON s.id = p.space_id WHERE p.id = ?', pageId);
+    // A page that only some people can open is never told to a whole channel.
+    if (!p || p.guard || via === 'import') return;
     for (const h of this.db.all<any>('SELECT id, events, space_id FROM hooks WHERE space_id = ? OR (space_id IS NULL AND ? = 0)', p.space_id, p.private)) {
       if (!h.events.split(',').includes(event)) continue;
       const data: Happening = { event, page: pageId, title: p.title, space: p.space, who, via, text, at: Date.now() };
@@ -100,8 +102,8 @@ export class Hooks {
   async flush(now = Date.now()) {
     for (const o of this.db.all<any>('SELECT o.id, o.event, o.tries, h.id hook, h.kind, h.url, h.secret FROM outbox o JOIN hooks h ON h.id = o.hook_id WHERE o.due_at <= ? ORDER BY o.id LIMIT 50', now)) {
       const h = JSON.parse(o.event) as Happening;
-      const p = this.db.get<{ title: string; trashed_at: number | null }>('SELECT title, trashed_at FROM pages WHERE id = ?', h.page);
-      if (!p || p.trashed_at) { this.db.run('DELETE FROM outbox WHERE id = ?', o.id); continue; }
+      const p = this.db.get<{ title: string; trashed_at: number | null; guard: string | null }>('SELECT title, trashed_at, guard FROM pages WHERE id = ?', h.page);
+      if (!p || p.trashed_at || p.guard) { this.db.run('DELETE FROM outbox WHERE id = ?', o.id); continue; }
       h.title = p.title;
       const result = await this.post(o, message(o.kind, h, `${this.base()}/p/${h.page}`));
       this.db.run('UPDATE hooks SET last_at = ?, last_result = ? WHERE id = ?', Date.now(), result, o.hook);
@@ -124,7 +126,7 @@ export class Hooks {
 }
 
 /** Answers "/wiki some words" typed in Slack. Only finds pages in spaces that are open to the whole team. */
-export function slackCommand(pages: Pages, secret: string, headers: Record<string, any>, raw: string, base: string): object {
+export async function slackCommand(readers: Readers, secret: string, headers: Record<string, any>, raw: string, base: string): Promise<object> {
   const time = String(headers['x-slack-request-timestamp'] ?? '');
   const want = Buffer.from(`v0=${createHmac('sha256', secret).update(`v0:${time}:${raw}`).digest('hex')}`);
   const given = Buffer.from(String(headers['x-slack-signature'] ?? ''));
@@ -133,6 +135,6 @@ export function slackCommand(pages: Pages, secret: string, headers: Record<strin
   if (!q) return { response_type: 'ephemeral', text: 'Type some words to look for, like: `/wiki holiday policy`' };
   const team: Actor = { via: 'api', scope: 'read', user: { id: '', email: '', name: 'Slack', role: 'member', color: '', disabled: 0, created_at: 0 } as User };
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const found = pages.search(team, q, { limit: 5 });
+  const found = await readers.search(team, q, { limit: 5 });
   return { response_type: 'ephemeral', text: found.length ? found.map((f) => `*<${base}/p/${f.id}|${esc(f.title).replace(/\|/g, '¦')}>*\n${esc(f.hit.text)}`).join('\n\n') : `No page matches “${esc(q)}”.` };
 }

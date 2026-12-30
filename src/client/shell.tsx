@@ -1,6 +1,7 @@
 import { Bell, BookOpen, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type Node, type Space, KEY, ago, api, attempt, count, go, keep, loadMe, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
+import { LockMark } from './limits.tsx';
 import { Avatar, Check, Choice, Dialog, Emoji, Field, Form, Icon, IconButton, Mark, Menu, close, confirmThen, editable, open, px } from './ui.tsx';
 
 const link = (path: string) => ({ href: path, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(path); } });
@@ -84,7 +85,7 @@ function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Ki
         onDragOver={(e) => { if (!dragging || dragging.id === n.id || !canEdit) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setOver(e.clientY - r.top < r.height * 0.3 ? 'before' : 'in'); }}
         onDragLeave={() => setOver('')} onDrop={drop}>
         <button type="button" class={`twist ${has ? '' : 'none'} ${isOpen ? 'open' : ''}`} aria-label={isOpen ? t('Close {0}', n.title) : t('Open {0}', n.title)} aria-expanded={has ? isOpen : undefined} tabIndex={has ? 0 : -1} onClick={() => openBranch(n.id, !isOpen)}><Icon i={ChevronRight} size={14} /></button>
-        <a {...link(pagePath(n))} aria-current={current === n.id ? 'page' : undefined}><Emoji icon={n.icon} fallback={<Icon i={n.template ? LayoutTemplate : FileText} size={15} />} /><span class="name">{n.title}</span>{(n.fresh === 'due' || n.fresh === 'soon') && <span class={`due-dot ${n.fresh}`} title={n.fresh === 'due' ? t('Needs a check') : t('Needs a check soon')} />}</a>
+        <a {...link(pagePath(n))} aria-current={current === n.id ? 'page' : undefined}><Emoji icon={n.icon} fallback={<Icon i={n.template ? LayoutTemplate : FileText} size={15} />} /><span class="name">{n.title}</span><LockMark closed={n.closed} />{(n.fresh === 'due' || n.fresh === 'soon') && <span class={`due-dot ${n.fresh}`} title={n.fresh === 'due' ? t('Needs a check') : t('Needs a check soon')} />}</a>
         {canEdit && <span class="leaf-tools">
           <Menu label={t('More for {0}', n.title)} icon={Ellipsis} items={[
             { text: t('Add a page inside'), icon: Plus, run: () => void newPage(space, n.id) },

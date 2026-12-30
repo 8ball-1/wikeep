@@ -23,6 +23,7 @@ function App() {
   const me = use((s) => s.me);
   const path = use((s) => s.path);
   const online = use((s) => s.online);
+  const outdated = use((s) => s.outdated);
   const signedIn = !!me && !me.setup && !me.signedOut;
   useEffect(() => { if (signedIn) listen(); }, [signedIn]);
   useEffect(() => {
@@ -41,7 +42,7 @@ function App() {
   if (me.signedOut) return <Login me={me} />;
   if (a === 'print' && b) return <Print id={b} below={url.searchParams.has('below')} />;
   if (a === 'present' && b) return <Present id={b} />;
-  return <><Sidebar /><main class="main">{!online && <div class="offline" role="status">{t('Connection lost. Trying again…')}</div>}<Screen path={path} /></main></>;
+  return <><Sidebar /><main class="main">{!online && <div class="offline" role="status">{t('Connection lost. Trying again…')}</div>}{online && outdated && <div class="offline" role="status">{t('Wikeep was updated.')}{' '}<button type="button" class="link" onClick={() => location.reload()}>{t('Reload to use the new version')}</button></div>}<Screen path={path} /></main></>;
 }
 
 applyTheme();

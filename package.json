@@ -41,10 +41,12 @@
     "build": "node build.mjs",
     "dev": "node build.mjs --dev",
     "check": "tsc --noEmit",
-    "test": "node build.mjs --test && node --test --test-reporter=spec test/out/*.test.js",
+    "test": "node build.mjs --test && node --test --test-force-exit --test-timeout=120000 --test-reporter=spec test/out/*.test.js",
     "test:package": "node build.mjs && node test/package.mjs",
     "test:python": "node build.mjs && node test/python.mjs",
     "test:browser": "node build.mjs && node test/browser.mjs",
+    "test:crash": "node build.mjs && node test/crash.mjs",
+    "test:load": "node build.mjs && node test/load.mjs",
     "prepack": "node build.mjs"
   },
   "devDependencies": {

@@ -262,7 +262,7 @@ describe('writing together', () => {
     await Promise.all([a.ready, b.ready]);
     for (let i = 0; i < 40; i++) { a.text.insert(0, 'a'); b.text.insert(b.text.length, 'b'); if (i % 7 === 0) await new Promise((r) => setTimeout(r, 1)); }
     await until(() => a.text.toString() === b.text.toString() && a.text.length === 89, 'both see the same');
-    await until(async () => (w.db.get<any>('SELECT body FROM pages WHERE id = ?', p)).body === a.text.toString(), 'stored');
+    await until(async () => (w.db.get<any>('SELECT x.body FROM pages p JOIN texts x ON x.n = p.n WHERE p.id = ?', p)).body === a.text.toString(), 'stored');
     assert.equal(a.text.toString(), `${'a'.repeat(40)}start\nend${'b'.repeat(40)}`);
     a.stop(); b.stop();
   });
@@ -278,7 +278,7 @@ describe('writing together', () => {
     a.text.insert(a.text.toString().indexOf('middle'), 'more ');
     await until(() => a.text.toString() === 'typed first line\nmore middle\nLAST LINE', 'both changes are there');
     a.stop();
-    await until(async () => (w.db.get<any>('SELECT body FROM pages WHERE id = ?', p)).body.includes('more'), 'stored');
+    await until(async () => (w.db.get<any>('SELECT x.body FROM pages p JOIN texts x ON x.n = p.n WHERE p.id = ?', p)).body.includes('more'), 'stored');
     const via = (await w.owner.get(`/pages/${p}/history`)).data.map((h: any) => h.via);
     assert.ok(via.includes('api') && via.includes('web'));
   });
@@ -288,7 +288,7 @@ describe('writing together', () => {
     await a.ready;
     a.text.insert(0, 'hello');
     await until(() => a.saved > 0, 'saved message');
-    assert.equal(w.db.get<any>('SELECT body FROM pages WHERE id = ?', p).body, 'hello');
+    assert.equal(w.db.get<any>('SELECT x.body FROM pages p JOIN texts x ON x.n = p.n WHERE p.id = ?', p).body, 'hello');
     a.stop();
   });
   it('disconnects editors when the page is trashed', async () => {
@@ -455,7 +455,7 @@ describe('files, public links, import and export', () => {
     backup(w.db, dir);
     assert.throws(() => backup(w.db, dir), /already holds a backup/);
     const copy = new Db(dir);
-    assert.equal(copy.get<any>('SELECT body FROM pages WHERE id = ?', p).body, 'keep me');
+    assert.equal(copy.get<any>('SELECT x.body FROM pages p JOIN texts x ON x.n = p.n WHERE p.id = ?', p).body, 'keep me');
     assert.equal(copy.all<any>("SELECT rowid FROM pages_fts WHERE pages_fts MATCH ?", '"keep me"').length, 1);
     assert.equal(readFileSync(join(dir, 'files', f.id), 'utf8'), 'file text');
     copy.close();

@@ -1,8 +1,9 @@
 import { diffLines, diffWordsWithSpace } from 'diff';
-import { Bell, BellOff, Bold, Check as Tick, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
+import { Bell, BellOff, Bold, Check as Tick, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
 import { type Page, type Person, actions, ago, api, attempt, bump, count, day, exact, go, language, loadTree, pagePath, set, size, stampDay, state, t, toast, tx, use, useLoad } from './lib.ts';
+import { closedLabel, openLimits } from './limits.tsx';
 import { PrintDialog } from './tools.tsx';
 import type { LiveDoc, LiveStatus } from './livedoc.ts';
 import { enhance, render } from './markdown.ts';
@@ -67,7 +68,7 @@ function Loaded({ page }: { page: Page }) {
   }, [editing, page.canEdit]);
   const change = (body: object) => attempt(() => api(`/pages/${page.id}`, { method: 'PATCH', body }));
   const others = here.filter((p) => p.id !== state.me!.user.id);
-  const saying: Record<LiveStatus, string> = { connecting: t('Connecting…'), saving: t('Saving…'), saved: t('Saved'), offline: t('Offline. Keep this tab open.') };
+  const saying: Record<LiveStatus, string> = { connecting: t('Connecting…'), saving: t('Saving…'), saved: t('Saved'), offline: t('Offline. Keep this tab open.'), trouble: t('Not saved yet. Keep this tab open.') };
 
   return (
     <>
@@ -78,6 +79,7 @@ function Loaded({ page }: { page: Page }) {
           {others.length > 0 && <span class="avatars" aria-label={t('Editing now: {0}', others.map((o) => o.name).join(', '))}>{others.slice(0, 4).map((o) => <Avatar key={o.id} who={o} />)}{others.length > 4 && <small>+{others.length - 4}</small>}</span>}
           {editing && <span class={`status ${status}`} role="status">{saying[status]}</span>}
           {!page.trashedAt && <>
+            {page.closed > 0 && <IconButton i={Lock} label={closedLabel(page.closed)} onClick={() => openLimits(page)} />}
             <IconButton i={Star} label={page.starred ? t('Remove star') : t('Star')} on={page.starred} onClick={async () => { await attempt(() => api(`/pages/${page.id}/star`, { method: 'PUT', body: { on: !page.starred } })); bump(`page:${page.id}`); }} />
             <IconButton i={MessageSquare} label={t('Comments')} badge={page.openComments} on={panel === 'comments'} onClick={() => setPanel(panel === 'comments' ? '' : 'comments')} />
             <IconButton i={History} label={t('History')} on={panel === 'history'} onClick={() => setPanel(panel === 'history' ? '' : 'history')} />
@@ -92,6 +94,7 @@ function Loaded({ page }: { page: Page }) {
               { text: t('Copy as Markdown'), icon: CopyIcon, run: () => { void navigator.clipboard?.writeText(`# ${page.title}\n\n${page.body}`).then(() => toast(t('Copied'))); } },
               page.canEdit && { text: t('Make a copy'), icon: FileText, run: () => void newPage(page.space.id, page.parent, { title: `${page.title} (copy)`, from: page.id }) },
               page.canEdit && { text: page.template ? t('Stop using as a template') : t('Use as a template'), icon: LayoutTemplate, run: async () => { await change({ template: !page.template }); toast(page.template ? t('No longer a template') : t('Saved as a template')); } },
+              page.canEdit && { text: t('Who can open it'), icon: Lock, run: () => openLimits(page) },
               page.canEdit && { text: t('Move'), icon: FolderInput, run: () => movePage(page, page.space.id) },
               page.canEdit && { text: t('Move to trash'), icon: Trash2, bad: true, run: () => trashPage(page) },
             ]} />
@@ -381,13 +384,15 @@ export function Diff({ before, after }: { before: string; after: string }) {
   if (before === after) return <p class="empty">{t('The text did not change.')}</p>;
   return <div class="diff">{rows.map((r, n) => <div key={n} class={r.kind}>{r.view}</div>)}</div>;
 }
+/** Everyone who typed while this version was made. */
+const writers = (v: any) => new Intl.ListFormat(language).format([v.who?.name ?? t('Someone'), ...v.with.map((p: Person) => p.name)]);
 function Versions({ page }: { page: Page }) {
   const { data } = useLoad(() => api<any[]>(`/pages/${page.id}/history`), [page.id, page.updatedAt]);
   const show = (v: any, newest: boolean) => {
     const View = () => {
       const { data: d, error } = useLoad(() => api<any>(`/pages/${page.id}/history/${v.id}`), []);
       return (
-        <Dialog title={`${v.who?.name ?? t('Someone')}, ${exact(v.at)}`} wide>
+        <Dialog title={`${writers(v)}, ${exact(v.at)}`} wide>
           {error && <p class="error">{error.message}</p>}
           {v.note && <p>{v.note}</p>}
           {d && <Diff before={d.before} after={d.body} />}
@@ -397,7 +402,7 @@ function Versions({ page }: { page: Page }) {
     };
     open(<View />);
   };
-  return <div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{v.who?.name ?? t('Someone')}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('AI')}</span>}</strong><small>{v.note || (n === data.length - 1 ? t('Created the page') : v.via === 'import' ? t('Imported') : v.via === 'api' ? t('Changed it with a script') : t('Edited'))}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>;
+  return <div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{writers(v)}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('AI')}</span>}</strong><small>{v.note || (n === data.length - 1 ? t('Created the page') : v.via === 'import' ? t('Imported') : v.via === 'api' ? t('Changed it with a script') : t('Edited'))}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>;
 }
 export interface Suggestion { id: string; kind: 'edit' | 'new'; page: string | null; title: string; note: string; via: string; at: number; base: string; body: string; space: string; who: Person | null }
 export function SuggestionCard({ g, canEdit, onDone }: { g: Suggestion; canEdit: boolean; onDone: () => void }) {
@@ -426,9 +431,10 @@ function Share({ page }: { page: Page }) {
   const [made, setMade] = useState('');
   return (
     <Dialog title={t('Share this page')}>
-      <p>{t('Your team can already open it at this link.')}</p>
+      <p>{page.closed === 2 ? t('People who may open this page can use this link.') : t('Your team can already open it at this link.')}</p>
       <Copy text={`${state.me!.base}/p/${page.id}`} label={t('Copy link')} />
       <h3>{t('Share with anyone')}</h3>
+      {page.closed === 2 && !made && <p>{t('Only some people can open this page. A public link lets anyone who has it read it.')}</p>}
       {made ? <><p>{t('Anyone with this link can read the page.')}</p><Copy text={made} label={t('Copy link')} /></> : (
         <Form action={t('Create public link')} run={async (d) => { const r = await api<{ link: string }>(`/pages/${page.id}/shares`, { body: { subpages: !!d.subpages, password: d.password || undefined, days: d.days || undefined } }); setMade(r.link); reload(); }}>
           <div class="pair"><Choice label={t('Works for')} name="days" options={[['7', t('7 days')], ['30', t('30 days')], ['', t('Until I turn it off')]]} value="30" /><Field label={t('Password (if you want one)')} name="password" type="text" autocomplete="off" minLength={4} /></div>

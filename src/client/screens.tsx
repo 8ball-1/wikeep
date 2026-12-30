@@ -53,6 +53,17 @@ export function Care() {
   );
 }
 
+/** Waits for a long job on the server, and says how far it is. */
+async function finished<T>(job: string, say: (part: number) => void): Promise<T> {
+  for (let wait = 150; ; wait = Math.min(wait * 1.5, 1500)) {
+    await new Promise((r) => setTimeout(r, wait));
+    const j = await api<{ done: number; total: number; ended: boolean; result?: T; error?: string }>(`/jobs/${job}`);
+    if (j.error) throw new Error(t(j.error));
+    if (j.ended) return j.result!;
+    if (j.total) say(Math.floor((j.done / j.total) * 100));
+  }
+}
+
 // ---------- one space ----------
 export function SpaceScreen({ id }: { id: string }) {
   const s = use((x) => x.me!.spaces.find((y) => y.id === id));
@@ -95,7 +106,10 @@ export function SpaceScreen({ id }: { id: string }) {
             const f = list[0];
             if (!f) return;
             setBusy(t('Importing {0}…', f.name));
-            const r = await attempt(async () => api<{ pages: number; files: number }>(`/spaces/${id}/import`, { raw: list.length === 1 && /\.zip$/i.test(f.name) ? f : await (await import('./convert.ts')).toZip(list) }));
+            const r = await attempt(async () => {
+              const { job } = await api<{ job: string }>(`/spaces/${id}/import?later`, { raw: list.length === 1 && /\.zip$/i.test(f.name) ? f : await (await import('./convert.ts')).toZip(list) });
+              return finished<{ pages: number; files: number }>(job, (part) => setBusy(t('Importing… {0}%', part)));
+            });
             setBusy('');
             if (r) { toast(count(r.pages, 'Imported {0} page', 'Imported {0} pages')); void loadTree(id); }
           }} />
@@ -216,7 +230,7 @@ function Folks({ me }: { me: Me }) {
 const DID = (): Record<string, string> => ({
   login: t('Signed in'), 'login.failed': t('Failed sign-in'), 'person.joined': t('Joined'), 'person.role': t('Changed a role'), 'person.removed': t('Removed a person'), 'person.returned': t('Let a person back in'), 'invite.created': t('Created an invite'),
   'key.created': t('Created a key'), 'key.removed': t('Removed a key'), 'space.created': t('Created a space'), 'space.private': t('Made a space private'), 'space.open': t('Opened a space to the team'), 'space.deleted': t('Deleted a space'), 'space.member': t('Changed who can open a space'), 'space.exported': t('Exported a space'), 'space.imported': t('Imported pages'),
-  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
+  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'page.limits': t('Changed who can open a page'), 'owner.changed': t('Changed the owner'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
   'group.created': t('Created a group'), 'group.deleted': t('Deleted a group'), 'group.member': t('Changed who is in a group'), 'hook.created': t('Added a chat app'), 'hook.removed': t('Removed a chat app'), 'plugin.added': t('Added a plugin'), 'plugin.removed': t('Removed a plugin'), 'plugin.on': t('Switched on a plugin'), 'plugin.off': t('Switched off a plugin'), 'password.reset': t('Password reset on the server'),
 });
 function Activity() {

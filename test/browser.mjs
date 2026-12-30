@@ -239,6 +239,38 @@ try {
     await side.locator('.leaf', { hasText: 'Working with AI' }).dragTo(side.locator('.leaf', { hasText: 'Writing a page' }), { targetPosition: { x: 80, y: 20 } });
     await side.locator('li li .leaf', { hasText: 'Working with AI' }).waitFor();
   });
+  await step('limits a page to some people, and others see that at once', async () => {
+    const seen = (page) => page.locator('.side .leaf', { hasText: 'Release checklist' });
+    await mia.goto(`${base}/`);
+    await seen(mia).waitFor();
+    await olga.goto(`${base}${url}`);
+    const choose = async () => { await olga.getByRole('button', { name: 'More', exact: true }).click(); await olga.getByRole('menuitem', { name: 'Who can open it' }).click(); };
+    await choose();
+    await olga.getByLabel('Only some people can open it').check();
+    await shot(olga, 'limits');
+    await olga.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await seen(mia).waitFor({ state: 'detached' });
+    await olga.locator('.side .leaf', { hasText: 'Release checklist' }).locator('.lock-mark').waitFor();
+    await mia.goto(`${base}${url}`);
+    await mia.getByRole('heading', { name: 'We could not find that page' }).waitFor();
+    await mia.goto(`${base}/`);
+    // Let her read it, and nothing more.
+    await olga.getByRole('button', { name: 'Only some people can open this page' }).click();
+    await olga.getByLabel('Add someone').selectOption({ label: 'Mia Tanaka' });
+    await olga.getByLabel('What Mia Tanaka can do').selectOption({ label: 'Can read' });
+    await shot(olga, 'limits-people');
+    await olga.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await seen(mia).click();
+    await mia.getByRole('heading', { name: 'Release checklist' }).waitFor();
+    assert.equal(await mia.getByRole('button', { name: 'Edit', exact: true }).count(), 0);
+    await mia.getByRole('button', { name: 'Only some people can open this page' }).click();
+    await mia.getByRole('dialog').getByText('Can read').waitFor();
+    await mia.keyboard.press('Escape');
+    await choose();
+    await olga.getByLabel(/^Everyone who can open/).check();
+    await olga.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await mia.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+  });
   // A stand-in for a chat app, and for a service that writes answers.
   const said = [];
   const called = [];

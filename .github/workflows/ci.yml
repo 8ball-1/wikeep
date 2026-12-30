@@ -27,6 +27,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:package
+      - run: npm run test:crash
       - if: matrix.node == 24
         run: npm run test:python
       - if: (matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest') && matrix.node == 24

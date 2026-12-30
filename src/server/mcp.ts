@@ -3,6 +3,7 @@ import { Fail, notFound } from './core.ts';
 import type { Db } from './db.ts';
 import type { Live } from './live.ts';
 import type { Pages } from './pages.ts';
+import type { Readers } from './readers.ts';
 
 // Speaks both generations of the protocol: 2026-07-28 (no handshake) and the earlier ones that begin with "initialize".
 const MODERN = '2026-07-28';
@@ -30,9 +31,9 @@ const listed = (scope: Actor['scope']) => TOOLS.filter((t) => !t.write || scope 
 const pageId = (v: unknown) => /(?:\/p\/)?([a-z0-9]{10})(?:[/?#]|$)/.exec(String(v ?? ''))?.[1] ?? '';
 
 export class Mcp {
-  constructor(private db: Db, private access: Access, private pages: Pages, private live: Live, private version: string) {}
+  constructor(private db: Db, private access: Access, private pages: Pages, private live: Live, private readers: Readers, private version: string) {}
 
-  handle(actor: Actor, headers: Record<string, string | string[] | undefined>, msg: any, baseUrl: string): { status: number; body?: Json } {
+  async handle(actor: Actor, headers: Record<string, string | string[] | undefined>, msg: any, baseUrl: string): Promise<{ status: number; body?: Json }> {
     if (Array.isArray(msg) || !msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return err(400, null, -32600, 'Send one JSON-RPC 2.0 request at a time.');
     if (msg.id === undefined) return { status: 202 };
     const { id, method } = msg;
@@ -61,7 +62,7 @@ export class Mcp {
         const tool = listed(actor.scope).find((t) => t.name === params.name);
         if (!tool) return err(modern ? 400 : 200, id, -32602, `Unknown tool: ${String(params.name).slice(0, 80)}`);
         try {
-          return done({ content: [{ type: 'text', text: this.call(actor, tool.name, params.arguments ?? {}, baseUrl) }], isError: false });
+          return done({ content: [{ type: 'text', text: await this.call(actor, tool.name, params.arguments ?? {}, baseUrl) }], isError: false });
         } catch (e) {
           if (!(e instanceof Fail)) throw e;
           return done({ content: [{ type: 'text', text: e.message }], isError: true });
@@ -71,7 +72,7 @@ export class Mcp {
     }
   }
 
-  private call(actor: Actor, name: string, a: Json, base: string): string {
+  private async call(actor: Actor, name: string, a: Json, base: string): Promise<string> {
     const url = (id: string) => `${base}/p/${id}`;
     const str = (k: string, needed = true): string => {
       if (a[k] === undefined || a[k] === null) { if (needed) throw new Fail(400, `"${k}" is missing.`); return ''; }
@@ -80,7 +81,7 @@ export class Mcp {
     };
     switch (name) {
       case 'search_pages': {
-        const found = this.pages.search(actor, str('query', false), { space: str('space_id', false) || undefined, tag: str('tag', false) || undefined, limit: Math.min(Number(a.limit) || 10, 30) });
+        const found = await this.readers.search(actor, str('query', false), { space: str('space_id', false) || undefined, tag: str('tag', false) || undefined, limit: Math.min(Number(a.limit) || 10, 30) });
         if (!found.length) return 'No pages match. Try fewer or different words.';
         return found.map((r) => `${r.title}\n  id: ${r.id}\n  link: ${url(r.id)}\n  in: ${[r.space.name, ...r.above].join(' / ')}\n  ${r.hit.text}`).join('\n\n');
       }

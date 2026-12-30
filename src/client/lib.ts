@@ -2,7 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 
 export interface Person { id: string; name: string; color: string }
 export interface Space { id: string; name: string; icon: string; about: string; private: boolean; teamRole: 'view' | 'edit'; level: 1 | 2 | 3 }
-export interface Node { id: string; parent: string | null; title: string; icon: string; fresh: 'none' | 'ok' | 'soon' | 'due'; template: boolean }
+declare const VERSION: string;
+export interface Node { id: string; parent: string | null; at: number; closed: 0 | 1 | 2; title: string; icon: string; fresh: 'none' | 'ok' | 'soon' | 'due'; template: boolean }
 export interface Me {
   team: string; setup?: boolean; signedOut?: boolean; version: string; base: string; maxUpload: number;
   ways?: { id: string; name: string }[]; passwords?: boolean; directory?: boolean; canReset?: boolean; plugins: { id: string; hash: string; css: boolean }[]; css: string; canAsk: boolean; canMail: boolean;
@@ -10,7 +11,7 @@ export interface Me {
 }
 export interface Page {
   id: string; title: string; icon: string; body: string; space: { id: string; name: string; icon: string }; parent: string | null;
-  above: { id: string; title: string; icon: string }[]; template: boolean; canEdit: boolean; canManage: boolean; trashedAt: number | null;
+  above: { id: string; title: string; icon: string }[]; template: boolean; canEdit: boolean; canManage: boolean; trashedAt: number | null; closed: 0 | 1 | 2;
   createdAt: number; createdBy: Person | null; updatedAt: number; updatedBy: Person | null; updatedVia: string;
   owner: Person | null; reviewDays: number | null; checkedAt: number | null; fresh: { state: Node['fresh']; dueAt: number | null };
   stamps: { at: number; who: Person | null }[]; tags: string[]; starred: boolean; linkedFrom: { id: string; title: string; icon: string }[];
@@ -39,9 +40,9 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 // ---------- shared state ----------
 interface State {
   me: Me | null; path: string; trees: Record<string, Node[]>; toast: { id: number; text: string; bad?: boolean; undo?: () => void } | null;
-  dialog: any; menu: boolean; version: Record<string, number>; online: boolean;
+  dialog: any; menu: boolean; version: Record<string, number>; online: boolean; outdated: boolean;
 }
-export let state: State = { me: null, path: location.pathname + location.search, trees: {}, toast: null, dialog: null, menu: false, version: {}, online: true };
+export let state: State = { me: null, path: location.pathname + location.search, trees: {}, toast: null, dialog: null, menu: false, version: {}, online: true, outdated: false };
 const watchers = new Set<() => void>();
 export function set(change: Partial<State>) { state = { ...state, ...change }; for (const w of [...watchers]) w(); }
 export function use<T>(pick: (s: State) => T): T {
@@ -76,7 +77,8 @@ addEventListener('popstate', () => set({ path: location.pathname + location.sear
 export async function loadMe() {
   const me = await api<Me>('/me');
   await useLanguage(me.user?.lang || '');
-  set({ me });
+  // The server was updated while this tab stayed open. The old app may not understand it any more.
+  set({ me, outdated: !!me.version && me.version !== VERSION });
   void loadPlugins(me);
   return me;
 }
@@ -142,6 +144,18 @@ export async function attempt<T>(run: () => Promise<T>, done?: string): Promise<
 }
 export const bump = (key: string) => set({ version: { ...state.version, [key]: (state.version[key] ?? 0) + 1 } });
 
+/** Reloads something after others changed it. A tab nobody looks at waits until someone does, and the lists on the home screen refresh every few seconds at most. */
+const late = new Map<string, ReturnType<typeof setTimeout> | null>();
+const shown = new Map<string, number>();
+function follow(key: string) {
+  if (late.get(key)) return;
+  if (document.hidden) { late.set(key, null); return; }
+  const wait = key === 'home' ? Math.max(120, (shown.get(key) ?? 0) + 5000 - Date.now()) : 0;
+  const run = () => { late.delete(key); shown.set(key, Date.now()); bump(key); };
+  if (wait) late.set(key, setTimeout(run, wait)); else run();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const [key, timer] of [...late]) if (!timer) { late.delete(key); follow(key); } });
+
 let stream: EventSource | null = null;
 export function listen() {
   stream?.close();
@@ -156,11 +170,18 @@ export function listen() {
   const trees = new Map<string, ReturnType<typeof setTimeout>>();
   stream.onmessage = (m) => {
     const e = JSON.parse(m.data);
-    if (e.type === 'tree') { clearTimeout(trees.get(e.space)); trees.set(e.space, setTimeout(() => { if (state.trees[e.space]) void loadTree(e.space); bump('home'); }, 120)); }
-    else if (e.type === 'page') { bump(`page:${e.page}`); bump('home'); }
+    if (e.type === 'tree') {
+      const have = state.trees[e.space];
+      if (have && e.set) {
+        // Only a few pages changed, and here they are, so the list does not have to be loaded again.
+        const gone = new Set<string>([...e.gone, ...e.set.map((n: Node) => n.id)]);
+        set({ trees: { ...state.trees, [e.space]: [...have.filter((n) => !gone.has(n.id)), ...e.set as Node[]].sort((a, b) => a.at - b.at) } });
+      } else { clearTimeout(trees.get(e.space)); trees.set(e.space, setTimeout(() => { if (state.trees[e.space]) void loadTree(e.space); }, 120)); }
+      follow('home');
+    } else if (e.type === 'page') { follow(`page:${e.page}`); follow('home'); }
     else if (e.type === 'presence') bump(`presence:${e.page}`);
     else if (e.type === 'comments') { bump(`comments:${e.page}`); bump(`page:${e.page}`); }
-    else if (e.type === 'suggestions') bump('home');
+    else if (e.type === 'suggestions') follow('home');
     else if (e.type === 'spaces' || e.type === 'notices') void loadMe();
   };
 }

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { type Db, newId } from './db.ts';
+import { type Db, LIST, newId } from './db.ts';
 
 export class Fail extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -15,6 +15,8 @@ export interface Actor {
   user: User;
   via: 'web' | 'api' | 'ai' | 'import';
   scope: 'full' | 'write' | 'suggest' | 'read';
+  /** Which sign-in this is, so one device can be signed out without the others. */
+  session?: string;
 }
 
 // ---------- access: the only place that decides who can see or change what ----------
@@ -22,48 +24,97 @@ export interface Actor {
 export type Level = 0 | 1 | 2 | 3; // none, view, edit, manage
 const LEVEL: Record<string, Level> = { view: 1, edit: 2, manage: 3 };
 
+/** Everything one person may open and edit. Worked out once, and thrown away as soon as anything about access changes. */
+interface Reach {
+  spaces: Map<string, Level>;
+  /** Pages with limits of their own: the ones this person may open, and the ones they may edit. */
+  views: Set<string>; edits: Set<string>;
+  json: { spaces: string; editSpaces: string; views: string; edits: string };
+}
+export interface PageRow {
+  n: number; id: string; space_id: string; parent_id: string | null; position: number; title: string; icon: string; is_template: number;
+  created_by: string | null; updated_by: string | null; updated_via: string; created_at: number; updated_at: number;
+  owner_id: string | null; review_days: number | null; checked_at: number | null; trashed_at: number | null; trash_root: string | null;
+  closed: 0 | 1 | 2; guard: string | null; lock: string | null;
+}
+
 export class Access {
+  private known = new Map<string, Reach>();
+  private version = 0;
   constructor(private db: Db) {}
-  private static SQL = `SELECT s.id, s.private, s.team_role, m.role,
-    (SELECT max(CASE g.role WHEN 'manage' THEN 3 WHEN 'edit' THEN 2 ELSE 1 END) FROM space_groups g JOIN group_members gm ON gm.group_id = g.group_id WHERE g.space_id = s.id AND gm.user_id = ?) via_group
-    FROM spaces s LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?`;
 
-  private levelFrom(user: User, space: { private: number; team_role: string; role: string | null; via_group: number | null }): Level {
-    if (user.disabled) return 0;
-    const own = Math.max(space.role ? LEVEL[space.role]! : 0, space.via_group ?? 0) as Level;
-    if (space.private || user.role === 'guest') return user.role === 'guest' ? (Math.min(own, 2) as Level) : own;
-    const team = user.role === 'member' ? LEVEL[space.team_role] : 3;
-    return Math.max(own, team) as Level;
-  }
-
-  space(user: User, spaceId: string): Level {
-    const s = this.db.get<any>(
-      `${Access.SQL} WHERE s.id = ?`, user.id, user.id, spaceId);
-    return s ? this.levelFrom(user, s) : 0;
-  }
-
-  /** Every space this person can open right now, with their level. Read fresh each time and never copied elsewhere. */
-  spaces(user: User): Map<string, Level> {
-    const out = new Map<string, Level>();
-    for (const s of this.db.all<any>(Access.SQL, user.id, user.id)) {
-      const level = this.levelFrom(user, s);
-      if (level) out.set(s.id, level);
+  reach(user: User): Reach {
+    if (this.version !== this.db.accessVersion) { this.known.clear(); this.version = this.db.accessVersion; }
+    const key = `${user.id} ${user.role} ${user.disabled}`;
+    let r = this.known.get(key);
+    if (!r) {
+      if (this.known.size > 10_000) this.known.clear();
+      this.known.set(key, (r = this.work(user)));
     }
-    return out;
+    return r;
+  }
+
+  private work(user: User): Reach {
+    const spaces = new Map<string, Level>();
+    if (!user.disabled) for (const s of this.db.all<any>(`SELECT s.id, s.private, s.team_role, m.role,
+      (SELECT max(CASE g.role WHEN 'manage' THEN 3 WHEN 'edit' THEN 2 ELSE 1 END) FROM space_groups g JOIN group_members gm ON gm.group_id = g.group_id WHERE g.space_id = s.id AND gm.user_id = ?) via_group
+      FROM spaces s LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?`, user.id, user.id)) {
+      const own = Math.max(s.role ? LEVEL[s.role]! : 0, s.via_group ?? 0) as Level;
+      const level = user.role === 'guest' ? Math.min(own, 2) : s.private ? own : Math.max(own, user.role === 'member' ? LEVEL[s.team_role]! : 3);
+      if (level) spaces.set(s.id, level as Level);
+    }
+    const views = new Set<string>();
+    const edits = new Set<string>();
+    const rules = new Map(this.db.all<{ id: string; space_id: string; closed: number; above: string | null; own: number }>(`SELECT p.id, p.space_id, p.closed, a.guard above,
+      max(coalesce((SELECT CASE role WHEN 'edit' THEN 2 ELSE 1 END FROM page_people WHERE page_id = p.id AND user_id = ?), 0),
+        coalesce((SELECT max(CASE g.role WHEN 'edit' THEN 2 ELSE 1 END) FROM page_groups g JOIN group_members m ON m.group_id = g.group_id WHERE g.page_id = p.id AND m.user_id = ?), 0)) own
+      FROM pages p LEFT JOIN pages a ON a.id = p.parent_id WHERE p.closed > 0`, user.id, user.id).map((r) => [r.id, r]));
+    // A limited page inside another limited page needs both. People who manage the space can always open everything in it.
+    const opens = (id: string | null, depth = 0): boolean => {
+      if (!id || views.has(id)) return true;
+      const r = rules.get(id);
+      const level = r ? spaces.get(r.space_id) ?? 0 : 0;
+      return !!r && level > 0 && (level === 3 || (r.own > 0 && depth < 200 && opens(r.above, depth + 1)));
+    };
+    for (const r of rules.values()) {
+      if (r.closed === 2 && opens(r.id)) views.add(r.id);
+      if (r.own === 2 || spaces.get(r.space_id) === 3) edits.add(r.id);
+    }
+    return { spaces, views, edits, json: { spaces: JSON.stringify([...spaces.keys()]), editSpaces: JSON.stringify([...spaces].filter(([, l]) => l >= 2).map(([id]) => id)), views: JSON.stringify([...views]), edits: JSON.stringify([...edits]) } };
+  }
+
+  space(user: User, spaceId: string): Level { return this.reach(user).spaces.get(spaceId) ?? 0; }
+  /** Every space this person can open right now, with their level. */
+  spaces(user: User): Map<string, Level> { return this.reach(user).spaces; }
+
+  /** What this person may do with one page. */
+  level(user: User, p: Pick<PageRow, 'space_id' | 'guard' | 'lock'>): Level {
+    const r = this.reach(user);
+    const space = r.spaces.get(p.space_id) ?? 0;
+    if (!space || space === 3) return space;
+    if (p.guard && !r.views.has(p.guard)) return 0;
+    return p.lock ? (r.edits.has(p.lock) ? 2 : 1) : space;
+  }
+
+  /** The part of a WHERE clause that keeps a list to pages this person may open, or may edit. Every list of pages goes through here. */
+  filter(user: User, need: 1 | 2 = 1, p = 'p'): { sql: string; args: string[] } {
+    const { json } = this.reach(user);
+    const sql = `${p}.space_id IN ${LIST} AND (${p}.guard IS NULL OR ${p}.guard IN ${LIST})`;
+    return need === 1 ? { sql, args: [json.spaces, json.views] } : { sql: `${sql} AND CASE WHEN ${p}.lock IS NULL THEN ${p}.space_id IN ${LIST} ELSE ${p}.lock IN ${LIST} END`, args: [json.spaces, json.views, json.editSpaces, json.edits] };
   }
 
   /** Loads a page if the actor has at least `need`. Missing and forbidden look the same from outside. */
-  page(actor: Actor, id: string, need: Level = 1, allowTrashed = false): any {
-    const page = this.db.get<any>('SELECT n, id, space_id, parent_id, position, title, icon, body, is_template, created_by, updated_by, updated_via, created_at, updated_at, owner_id, review_days, checked_at, trashed_at, trash_root FROM pages WHERE id = ?', id);
+  page(actor: Actor, id: string, need: Level = 1, allowTrashed = false): PageRow {
+    const page = this.db.get<PageRow>('SELECT * FROM pages WHERE id = ?', id);
     if (!page || (page.trashed_at && !allowTrashed)) throw notFound();
-    this.needSpace(actor, page.space_id, need, 'That page');
+    this.need(actor, this.level(actor.user, page), need, 'That page', page.lock ? 'You can read this page but not edit it.' : undefined);
     return page;
   }
 
-  needSpace(actor: Actor, spaceId: string, need: Level, what = 'That space'): Level {
-    const level = this.space(actor.user, spaceId);
+  needSpace(actor: Actor, spaceId: string, need: Level): Level { return this.need(actor, this.space(actor.user, spaceId), need, 'That space'); }
+  private need(actor: Actor, level: Level, need: Level, what: string, readOnly = 'You can read this space but not edit it.'): Level {
     if (!level) throw notFound(what);
-    if (level < need) throw new Fail(403, need === 3 ? 'Only people who manage this space can do that.' : 'You can read this space but not edit it.');
+    if (level < need) throw new Fail(403, need === 3 ? 'Only people who manage this space can do that.' : readOnly);
     if (need >= 2 && (actor.scope === 'read' || actor.scope === 'suggest')) throw new Fail(403, 'This access key cannot change pages directly.');
     if (need === 3 && actor.scope !== 'full') throw new Fail(403, 'Access keys cannot manage spaces. Sign in to do that.');
     return level;
@@ -117,6 +168,8 @@ const DAY = 86_400_000;
 export const SESSION_DAYS = 30;
 
 export class People {
+  private known = new Map<string, User | undefined>();
+  private version = 0;
   constructor(private db: Db) {}
 
   add(email: string, name: string, password: string, role: Role): User {
@@ -127,7 +180,10 @@ export class People {
     return this.byId(id)!;
   }
   byId(id: string): User | undefined {
-    return this.db.get<User>('SELECT id, email, name, role, color, disabled, created_at FROM users WHERE id = ?', id);
+    if (this.version !== this.db.accessVersion) { this.known.clear(); this.version = this.db.accessVersion; }
+    if (!this.known.has(id)) this.known.set(id, this.db.get<User>('SELECT id, email, name, role, color, disabled, created_at FROM users WHERE id = ?', id));
+    const user = this.known.get(id);
+    return user && { ...user };
   }
   startSession(userId: string): string {
     const token = secret();

@@ -24,7 +24,8 @@ export function WikiSettings() {
         {a.mail.host && <button type="button" onClick={() => attempt(() => put('mailtest'), t('Sent. Look in your inbox.'))}><Icon i={MailIcon} size={16} />{t('Send me a test')}</button>}</section>
       <section><h2>{t('Daily copies')}</h2><p>{tx('Keeps full copies in {0}. Put them on another disk or computer too.', <code>{a.copies.where}</code>)}</p>
         <Form action={t('Save')} run={async (d) => { await put('copies', { daily: !!d.daily, keep: Number(d.keep) }); toast(t('Saved')); reload(); }}><Check label={t('Make a copy every day')} name="daily" checked={a.copies.daily} /><Field label={t('Copies to keep')} name="keep" type="number" min={1} max={365} defaultValue={String(a.copies.keep)} class="tiny" /></Form>
-        <p class="quiet">{a.copies.have.length ? count(a.copies.have.length, '{0} copy. The newest is from {1}.', '{0} copies. The newest is from {1}.', a.copies.have[0]) : t('No copies yet.')}</p>
+        <p class="quiet">{a.copies.have.length ? count(a.copies.have.length, '{0} copy. The newest was made {1}.', '{0} copies. The newest was made {1}.', ago(Date.parse(a.copies.have[0].made))) : t('No copies yet.')}</p>
+        {a.copies.trouble && <p class="error">{t('The last copy failed: {0}', a.copies.trouble)}</p>}
         <button type="button" onClick={async () => { await attempt(() => put('copynow'), t('Copied')); reload(); }}><Icon i={Download} size={16} />{t('Make a copy now')}</button></section>
     </>
   );

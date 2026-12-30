@@ -1,9 +1,10 @@
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-const MIGRATIONS = [
+/** Every change ever made to how data is stored, in order. Never edit one that has been released; add a new one. */
+export const MIGRATIONS = [
   `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
@@ -138,30 +139,131 @@ const MIGRATIONS = [
   );
   CREATE TABLE outbox (id INTEGER PRIMARY KEY, hook_id TEXT NOT NULL REFERENCES hooks(id) ON DELETE CASCADE, event TEXT NOT NULL, due_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
   `,
+  // Page text moves to a table of its own, so lists of pages never have to read past it.
+  `
+  DROP TRIGGER pages_ai; DROP TRIGGER pages_ad; DROP TRIGGER pages_au; DROP TABLE pages_fts;
+  CREATE TABLE texts (n INTEGER PRIMARY KEY REFERENCES pages(n) ON DELETE CASCADE, body TEXT NOT NULL DEFAULT '', live BLOB);
+  INSERT INTO texts SELECT n, body, live FROM pages;
+  ALTER TABLE pages DROP COLUMN body;
+  ALTER TABLE pages DROP COLUMN live;
+
+  CREATE VIRTUAL TABLE pages_fts USING fts5(title, body, files, content='', contentless_delete=1, tokenize='trigram');
+  CREATE VIRTUAL TABLE pages_vocab USING fts5vocab(pages_fts, 'row');
+  INSERT INTO pages_fts (rowid, title, body, files) SELECT p.n, p.title || '  ', x.body || char(10, 10), (SELECT group_concat(name, char(10)) FROM files WHERE page_id = p.id) FROM pages p JOIN texts x ON x.n = p.n;
+  CREATE TABLE to_index (n INTEGER PRIMARY KEY);
+  -- Pages that links point to but that are not there, so links to them are quick to find.
+  CREATE TABLE gone (id TEXT PRIMARY KEY) WITHOUT ROWID;
+  INSERT INTO gone SELECT DISTINCT l.to_id FROM links l LEFT JOIN pages p ON p.id = l.to_id WHERE l.to_id IS NOT NULL AND p.id IS NULL;
+  CREATE TRIGGER pages_new AFTER INSERT ON pages BEGIN INSERT OR IGNORE INTO to_index VALUES (new.n); END;
+  CREATE TRIGGER pages_named AFTER UPDATE OF title ON pages BEGIN INSERT OR IGNORE INTO to_index VALUES (new.n); END;
+  CREATE TRIGGER pages_gone AFTER DELETE ON pages BEGIN INSERT OR IGNORE INTO to_index VALUES (old.n); INSERT OR IGNORE INTO gone VALUES (old.id); END;
+  CREATE TRIGGER files_new AFTER INSERT ON files BEGIN INSERT OR IGNORE INTO to_index SELECT n FROM pages WHERE id = new.page_id; END;
+  CREATE TRIGGER files_gone AFTER DELETE ON files BEGIN INSERT OR IGNORE INTO to_index SELECT n FROM pages WHERE id = old.page_id; END;
+  CREATE TRIGGER texts_new AFTER INSERT ON texts BEGIN INSERT OR IGNORE INTO to_index VALUES (new.n); END;
+  CREATE TRIGGER texts_changed AFTER UPDATE OF body ON texts WHEN new.body IS NOT old.body BEGIN INSERT OR IGNORE INTO to_index VALUES (new.n); END;
+
+  CREATE INDEX pages_title ON pages (title COLLATE NOCASE);
+  CREATE INDEX pages_parent ON pages (parent_id);
+  CREATE INDEX pages_trash ON pages (trash_root) WHERE trash_root IS NOT NULL;
+  CREATE INDEX pages_owner ON pages (owner_id) WHERE owner_id IS NOT NULL;
+  CREATE INDEX pages_checks ON pages (review_days) WHERE review_days IS NOT NULL;
+  CREATE INDEX pages_templates ON pages (title) WHERE is_template = 1;
+  CREATE INDEX links_title ON links (to_title COLLATE NOCASE) WHERE to_id IS NULL;
+  CREATE INDEX revisions_user ON revisions (user_id, saved_at);
+  CREATE INDEX visits_page ON visits (page_id);
+  CREATE INDEX stars_page ON stars (page_id);
+  CREATE INDEX follows_page ON follows (page_id);
+  CREATE INDEX notices_page ON notices (page_id);
+  CREATE INDEX notices_waiting ON notices (at) WHERE read = 0 AND mailed = 0;
+  CREATE INDEX notices_unread ON notices (user_id) WHERE read = 0;
+  CREATE INDEX comments_thread ON comments (thread_id);
+  CREATE INDEX suggestions_page ON suggestions (page_id);
+  CREATE INDEX shares_page ON shares (page_id);
+  CREATE INDEX sessions_user ON sessions (user_id);
+  CREATE INDEX sessions_end ON sessions (expires_at);
+  CREATE INDEX group_members_user ON group_members (user_id);
+  CREATE INDEX space_members_user ON space_members (user_id);
+  CREATE INDEX outbox_due ON outbox (due_at);
+  CREATE INDEX outbox_hook ON outbox (hook_id);
+
+  -- closed: 0 follows the space, 1 only some people can edit, 2 only some people can open.
+  -- guard and lock point at the nearest page, this one or above, that limits opening or editing.
+  ALTER TABLE pages ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE pages ADD COLUMN guard TEXT;
+  ALTER TABLE pages ADD COLUMN lock TEXT;
+  CREATE INDEX pages_closed ON pages (closed) WHERE closed > 0;
+  CREATE TABLE page_people (page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('view','edit')), PRIMARY KEY (page_id, user_id)) WITHOUT ROWID;
+  CREATE TABLE page_groups (page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('view','edit')), PRIMARY KEY (page_id, group_id)) WITHOUT ROWID;
+  CREATE INDEX page_people_user ON page_people (user_id);
+  CREATE INDEX page_groups_group ON page_groups (group_id);
+  -- People who typed at the same time as user_id, as a JSON list.
+  ALTER TABLE revisions ADD COLUMN others TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
+/** Which version of the data this program writes. */
+export const LATEST = MIGRATIONS.length;
 export type Row = Record<string, any>;
+
+/** Statements that can change who may open what. After one of them, remembered answers about access are thrown away. */
+const ACCESS = /^\s*(?:INSERT(?: OR \w+)? INTO|UPDATE|DELETE FROM)\s+(?:users|spaces|space_members|space_groups|groups|group_members|page_people|page_groups)\b/i;
 
 export class Db {
   readonly raw: DatabaseSync;
-  private cache = new Map<string, StatementSync>();
+  /** Goes up whenever people, groups, spaces or page limits change. */
+  accessVersion = 1;
+  private cache = new Map<string, { s: StatementSync; access: boolean }>();
   private depth = 0;
+  private later: (() => void)[] = [];
+  private outside = -1;
 
-  constructor(readonly dir: string) {
+  constructor(readonly dir: string, opts: { say?: (line: string) => void; readOnly?: boolean; update?: 'yes' | 'refuse' | 'leave' } = {}) {
+    if (opts.readOnly) {
+      this.raw = new DatabaseSync(join(dir, 'wiki.db'), { readOnly: true });
+      this.raw.exec('PRAGMA busy_timeout = 5000; PRAGMA cache_size = -65536; PRAGMA temp_store = MEMORY;');
+      return;
+    }
     mkdirSync(join(dir, 'files'), { recursive: true });
     this.raw = new DatabaseSync(join(dir, 'wiki.db'));
-    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    // FULL means that once we say something is saved, it survives a power cut too.
+    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -65536; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 67108864;');
     const { user_version: at } = this.raw.prepare('PRAGMA user_version').get() as { user_version: number };
     if (at > MIGRATIONS.length) throw new Error('This data folder was written by a newer version of Wikeep. Update Wikeep, then start it again.');
+    // Only starting the wiki may update its data. A command could be run while an older version is still serving people.
+    if (at < LATEST && opts.update === 'refuse') throw new Error('The wiki was last used with an older version. Start this version once, so it can update the data, then run this again.');
+    if (at < LATEST && opts.update === 'leave') return;
+    if (at && at < MIGRATIONS.length) this.copyBeforeUpdate(at, opts.say ?? (() => {}));
     for (let v = at; v < MIGRATIONS.length; v++) {
       this.tx(() => this.raw.exec(`${MIGRATIONS[v]}; PRAGMA user_version = ${v + 1};`));
     }
+    if (at && at < MIGRATIONS.length) try { this.raw.exec('VACUUM'); } catch { /* only tidies up, and needs free space */ }
+    this.raw.exec('PRAGMA optimize = 0x10002');
   }
 
+  /** An update can change how things are stored, so the old data is set aside first. The last three are kept. */
+  private copyBeforeUpdate(at: number, say: (line: string) => void) {
+    const dir = join(this.dir, 'backups', 'before-updates');
+    mkdirSync(dir, { recursive: true });
+    const name = `${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.db`;
+    say(`Updating the wiki's data. A copy of how it was is kept in ${join(dir, name)}`);
+    try { this.raw.prepare('VACUUM INTO ?').run(join(dir, name)); } catch (e) {
+      rmSync(join(dir, name), { force: true });
+      throw new Error(`Could not set aside a copy of the wiki before updating it, so nothing was changed. ${(e as Error).message === 'database or disk is full' ? 'The disk is full.' : (e as Error).message}`);
+    }
+    for (const old of readdirSync(dir).filter((f) => f.endsWith('.db')).sort().slice(0, -3)) rmSync(join(dir, old), { force: true });
+    void at;
+  }
+
+  /** Every statement used so far. The tests check that none of them reads a whole large table. */
+  get used() { return [...this.cache.keys()]; }
   private stmt(sql: string): StatementSync {
-    let s = this.cache.get(sql);
-    if (!s) this.cache.set(sql, (s = this.raw.prepare(sql)));
-    return s;
+    let c = this.cache.get(sql);
+    if (!c) {
+      if (this.cache.size >= 1000) this.cache.delete(this.cache.keys().next().value!);
+      this.cache.set(sql, (c = { s: this.raw.prepare(sql), access: ACCESS.test(sql) }));
+    }
+    if (c.access) this.accessVersion++;
+    return c.s;
   }
   get<T = Row>(sql: string, ...args: SQLInputValue[]): T | undefined { return this.stmt(sql).get(...args) as T | undefined; }
   all<T = Row>(sql: string, ...args: SQLInputValue[]): T[] { return this.stmt(sql).all(...args) as T[]; }
@@ -172,16 +274,30 @@ export class Db {
     if (this.depth > 0) return fn();
     this.raw.exec('BEGIN IMMEDIATE');
     this.depth++;
+    let out: T;
     try {
-      const out = fn();
+      out = fn();
       this.raw.exec('COMMIT');
-      return out;
     } catch (e) {
-      this.raw.exec('ROLLBACK');
+      this.later = [];
+      this.accessVersion++; // anything worked out from the changes that were just undone is wrong
+      try { this.raw.exec('ROLLBACK'); } catch { /* SQLite already undid it, as it does when the disk is full */ }
       throw e;
     } finally {
       this.depth--;
     }
+    const later = this.later;
+    this.later = [];
+    for (const f of later) try { f(); } catch (e) { console.error(e); }
+    return out;
+  }
+  /** Runs `fn` once the changes being made are safely stored, or now if there are none. Dropped if they fail. */
+  after(fn: () => void) { if (this.depth) this.later.push(fn); else fn(); }
+
+  /** Notices changes made by another program, such as "wikeep password" while the wiki is running. */
+  look() {
+    const { data_version: v } = this.stmt('PRAGMA data_version').get() as { data_version: number };
+    if (v !== this.outside) { this.outside = v; this.accessVersion++; }
   }
 
   setting(key: string): string | undefined { return this.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)?.value; }
@@ -199,3 +315,5 @@ export function newId(length = 10): string {
 }
 
 export const marks = (n: number) => Array(n).fill('?').join(',');
+/** `x IN ${LIST}` takes a list of any length as one JSON value, so the same statement serves every length. */
+export const LIST = '(SELECT value FROM json_each(?))';

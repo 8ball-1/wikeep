@@ -34,43 +34,69 @@ export async function wiki(opts: Partial<Options> = {}) {
   };
   const password = 'correct horse battery';
   const owner = await session('/setup', { code: app.setupCode, team: 'Test', name: 'Olga Owner', email: 'olga@example.com', password });
-  const invite = async (name: string, role = 'member') => {
+  const invite = async (name: string, role = 'member', email?: string) => {
     const { data } = await owner.post('/invites', { role });
-    return session(`/invite/${data.link.split('/').pop()}`, { name, email: `${name.split(' ')[0]!.toLowerCase()}@example.com`, password });
+    return session(`/invite/${data.link.split('/').pop()}`, { name, email: email ?? `${name.split(' ')[0]!.toLowerCase()}@example.com`, password });
   };
   const id = async (w: Who) => (await w.get('/me')).data.user.id as string;
   const key = async (w: Who, scope: string) => (await w.post('/keys', { name: scope, scope })).data.key as string;
   const team = (await owner.get('/me')).data.spaces[0].id as string;
   const page = async (w: Who, body: object = {}) => { const r = await w.post('/pages', { space: team, title: 'Page', ...body }); if (r.status !== 200) throw new Error(JSON.stringify(r)); return r.data.id as string; };
-  return { app, db, dir, base, as, nobody, session, owner, invite, id, key, team, page, password, stop: async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { app, db, dir, base, as, nobody, session, owner, invite, id, key, team, page, password, stop: async () => { const slow = wholeTables(db); await app.close(); rmSync(dir, { recursive: true, force: true }); if (slow.length) throw new Error(`These read a whole table, so they get slower with every page:\n\n${slow.join('\n\n')}`); } };
 }
 
-/** A tiny editor client that speaks the same protocol as the browser. */
+const LARGE = new Set(['pages', 'texts', 'revisions', 'links', 'visits', 'files', 'comments', 'notices', 'stamps', 'activity', 'tags', 'stars', 'follows', 'reactions', 'suggestions', 'shares', 'page_people', 'page_groups']);
+/** Rare questions that are about everything there is. */
+const ABOUT_ALL = [/SELECT count\(\*\) FROM pages WHERE trashed_at IS NULL\) pages/, /^SELECT f\.id, f\.name, p\.title page FROM files/, /FROM activity a .*ORDER BY a\.id DESC LIMIT/s];
+/** Asks the database how it would answer each question it was asked, and gives back the ones that go through a large table from start to end. */
+export function wholeTables(db: Db): string[] {
+  const out: string[] = [];
+  for (const sql of db.used) {
+    if (!/^\s*(SELECT|WITH|UPDATE|DELETE|INSERT)/i.test(sql) || ABOUT_ALL.some((x) => x.test(sql))) continue;
+    const names = new Map([...sql.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(\w+)(?:\s+(?:AS\s+)?(?!ON\b|WHERE\b|SET\b|JOIN\b|LEFT\b|CROSS\b|ORDER\b|GROUP\b|LIMIT\b|USING\b|VALUES\b|SELECT\b|UNION\b)(\w+))?/gi)].flatMap((m) => [[m[1]!, m[1]!], [m[2] ?? m[1]!, m[1]!]] as [string, string][]));
+    for (const row of db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]) {
+      const m = /^SCAN (\w+)(.*)/.exec(row.detail);
+      // Going through an index in order is fine when only the first few rows are wanted.
+      if (m && LARGE.has(names.get(m[1]!) ?? '') && !(/USING (COVERING )?INDEX (pages_recent|pages_checks|pages_closed|pages_templates|pages_trash|links_title|notices_waiting)/.test(m[2]!))) out.push(`${sql.replace(/\s+/g, ' ').slice(0, 600)}\n  -> ${row.detail}`);
+    }
+  }
+  return out;
+}
+
+/** A tiny editor client that speaks the same protocol as the browser. Like a browser tab, it can lose its connection and come back with the text it has. */
 export class Typist {
   doc = new Y.Doc();
   text = this.doc.getText('body');
-  ws: WebSocket;
-  ready: Promise<void>;
-  closed: Promise<number>;
+  ws!: WebSocket;
+  ready!: Promise<void>;
+  closed!: Promise<number>;
   saved = 0;
-  constructor(base: string, page: string, cookie: string, origin = base) {
-    this.ws = new WebSocket(`${base.replace('http', 'ws')}/live/${page}`, { headers: { cookie, origin } });
-    this.ws.binaryType = 'arraybuffer';
-    this.closed = new Promise((r) => this.ws.on('close', r));
-    this.doc.on('update', (u: Uint8Array, origin2: unknown) => { if (origin2 === this) return; const e = enc.createEncoder(); enc.writeVarUint(e, 0); sync.writeUpdate(e, u); this.ws.send(enc.toUint8Array(e)); });
+  /** The server said it cannot store anything right now. */
+  trouble = false;
+  /** The newest of this editor's own keystrokes that the server says are stored. */
+  stored = 0;
+  constructor(base: string, private page: string, private cookie: string, origin = base) {
+    this.doc.on('update', (u: Uint8Array, from: unknown) => { if (from === this || this.ws.readyState !== 1) return; const e = enc.createEncoder(); enc.writeVarUint(e, 0); sync.writeUpdate(e, u); this.ws.send(enc.toUint8Array(e)); });
+    this.connect(base, origin);
+  }
+  connect(base: string, origin = base) {
+    const ws = this.ws = new WebSocket(`${base.replace('http', 'ws')}/live/${this.page}`, { headers: { cookie: this.cookie, origin } });
+    ws.binaryType = 'arraybuffer';
+    this.closed = new Promise((r) => ws.on('close', r));
     this.ready = new Promise((done, fail) => {
-      this.ws.on('error', fail);
-      this.ws.on('unexpected-response', (_q, r) => fail(new Error(`refused ${r.statusCode}`)));
-      this.ws.on('open', () => { const e = enc.createEncoder(); enc.writeVarUint(e, 0); sync.writeSyncStep1(e, this.doc); this.ws.send(enc.toUint8Array(e)); });
-      this.ws.on('message', (m: ArrayBuffer) => {
+      ws.on('error', fail);
+      ws.on('unexpected-response', (_q, r) => fail(new Error(`refused ${r.statusCode}`)));
+      ws.on('open', () => { const e = enc.createEncoder(); enc.writeVarUint(e, 0); sync.writeSyncStep1(e, this.doc); ws.send(enc.toUint8Array(e)); });
+      ws.on('message', (m: ArrayBuffer) => {
         const d = dec.createDecoder(new Uint8Array(m));
         const kind = dec.readVarUint(d);
-        if (kind === 2) this.saved++;
+        if (kind === 3) this.trouble = true;
+        if (kind === 2) { this.trouble = false; this.saved++; this.stored = Y.decodeStateVector(dec.readVarUint8Array(d)).get(this.doc.clientID) ?? 0; }
         if (kind !== 0) return;
         const e = enc.createEncoder();
         enc.writeVarUint(e, 0);
         const step = sync.readSyncMessage(d, e, this.doc, this);
-        if (enc.length(e) > 1) this.ws.send(enc.toUint8Array(e));
+        if (enc.length(e) > 1) ws.send(enc.toUint8Array(e));
         if (step === 1) done();
       });
     });

@@ -1,5 +1,29 @@
 # Changes
 
+## Not released yet
+
+**Your words are safe**
+- Fixed: a tab that lost its connection before anyone had typed could come back with the text of the page doubled
+- When Wikeep says "Saved", the words survive a power cut too
+- If the disk is full, Wikeep tells you, keeps your words, and stores them once there is room
+- Only one Wikeep can use a data folder at a time
+- Your data is copied before every update, and copies are checked to make sure they can be read
+- `wikeep restore` goes back to a copy, and `wikeep check` looks for damage
+
+**Made for large teams**
+- With 20,000 pages, 300 people connected and 60 of them typing, a page opens in 2 ms. It took over 3 seconds before.
+- Exports, imports, uploads and daily copies of any size, without anyone having to wait for them
+
+**Who can open what**
+- Limit a page to some people or groups, for opening or only for editing. It counts for the pages inside it, and nobody else sees that the page exists.
+- `wikeep owner` makes someone the owner when the owner is gone
+
+**Smaller things**
+- People who type at the same time share one entry in the history, with all their names on it
+- Mentioning @Samuel no longer tells Sam too
+- Search finds words of one or two letters quickly, which matters most in Chinese and Japanese
+- A tab that is still open after an update says so
+
 ## 0.2.0
 
 **Signing in**
