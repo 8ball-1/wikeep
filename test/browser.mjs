@@ -239,6 +239,41 @@ try {
     await side.locator('.leaf', { hasText: 'Working with AI' }).dragTo(side.locator('.leaf', { hasText: 'Writing a page' }), { targetPosition: { x: 80, y: 20 } });
     await side.locator('li li .leaf', { hasText: 'Working with AI' }).waitFor();
   });
+  await step('sorts pages with the keyboard alone, and says where they are now', async () => {
+    await olga.goto(`${base}/`);
+    const top = async () => (await olga.locator('.side .space > ul > li > .leaf .name').allInnerTexts());
+    await olga.locator('.side .leaf', { hasText: 'Meeting notes' }).waitFor();
+    const was = await top();
+    const more = olga.getByRole('button', { name: 'More for Meeting notes' });
+    const choose = async (name) => {
+      await olga.keyboard.press('Enter');
+      const item = olga.getByRole('menuitem', { name, exact: true });
+      await item.waitFor();
+      for (let i = 0; i < 9 && !(await item.evaluate((el) => el === document.activeElement)); i++) await olga.keyboard.press('ArrowDown');
+      await olga.keyboard.press('Enter');
+    };
+    const swapped = (list, a, b) => list.map((x) => (x === a ? b : x === b ? a : x));
+    const at = was.indexOf('Meeting notes');
+    await more.focus();
+    await choose('Move up');
+    const said = olga.locator('[role=status]', { hasText: /“Meeting notes” is now number \d of \d/ });
+    await said.waitFor();
+    await wait(() => more.evaluate((el) => el === document.activeElement), 'the focus to come back');
+    assert.deepEqual(await top(), swapped(was, was[at - 1], 'Meeting notes'));
+    await shot(olga, 'move-up');
+    await choose('Move down');
+    await wait(async () => (await top()).join() === was.join(), 'the old order');
+    await wait(() => more.evaluate((el) => el === document.activeElement), 'the focus to come back');
+    await olga.reload();
+    await olga.locator('.side .leaf', { hasText: 'Meeting notes' }).waitFor();
+    assert.deepEqual(await top(), was, 'and the server knows');
+    // The first page cannot go up, and the last one cannot go down.
+    await olga.getByRole('button', { name: `More for ${was[0]}` }).focus();
+    await olga.keyboard.press('Enter');
+    await olga.getByRole('menuitem', { name: 'Move down' }).waitFor();
+    assert.equal(await olga.getByRole('menuitem', { name: 'Move up' }).count(), 0);
+    await olga.keyboard.press('Escape');
+  });
   await step('limits a page to some people, and others see that at once', async () => {
     const seen = (page) => page.locator('.side .leaf', { hasText: 'Release checklist' });
     await mia.goto(`${base}/`);
