@@ -41,6 +41,7 @@ export function PageView({ id }: { id: string }) {
 }
 
 function Loaded({ page }: { page: Page }) {
+  use((s) => s.version['plugins']); // plugins can add to the menu after the page is already showing
   const path = use((s) => s.path);
   const editing = /\?(.*&)?edit\b/.test(path) && page.canEdit && !page.trashedAt;
   const [panel, setPanel] = useState<Panel>('');

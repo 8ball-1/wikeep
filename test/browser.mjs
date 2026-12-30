@@ -405,6 +405,8 @@ try {
       await olga.evaluate(async ([z, id]) => { const r = await fetch('/api/plugins', { method: 'POST', body: Uint8Array.from(atob(z), (c) => c.charCodeAt(0)) }); if (!r.ok) throw new Error(await r.text()); await fetch(`/api/plugins/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"on":true}' }); }, [zip, about.id]);
     }
     const id = await make('Reviews', 'One two three\n\n```stars\n4\n```\n\n```stars\nnine\n```');
+    // Plugins often arrive after the page does. Make sure of it here.
+    await olga.route('**/plugins/*/client.js*', async (r) => { await new Promise((f) => setTimeout(f, 600)); await r.continue(); });
     await olga.goto(`${base}/p/${id}`);
     await olga.getByText('★★★★☆').waitFor();
     await olga.getByText('Write a number from 0 to 5.').waitFor();
