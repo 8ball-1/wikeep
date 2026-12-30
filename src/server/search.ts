@@ -141,7 +141,8 @@ export class Search {
   related(actor: Actor, question: string, limit: number) {
     const can = this.access.filter(actor.user);
     const pieces = new Set<string>();
-    for (const token of question.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? []) {
+    // Marks belong to the letter before them. In Hindi, Bengali, Tamil or Thai they are the vowels.
+    for (const token of question.normalize('NFC').match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? []) {
       const w = token.toLowerCase();
       const all = [...w];
       if (/^[A-Z]{2}$/.test(token)) pieces.add(w);
