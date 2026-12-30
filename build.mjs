@@ -72,7 +72,7 @@ function notices(...metas) {
     const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)/i.test(f));
     return `${'='.repeat(78)}\n${p.name} ${p.version} (${typeof p.license === 'string' ? p.license : 'see below'})\n${p.homepage ?? ''}\n\n${file ? readFileSync(join(dir, file), 'utf8').trim() : `Licensed under ${JSON.stringify(p.license)}.`}\n`;
   });
-  writeFileSync('THIRD-PARTY-LICENSES.txt', `Quillhouse includes these open-source libraries.\n\n${parts.join('\n')}`);
+  writeFileSync('THIRD-PARTY-LICENSES.txt', `Quillhouse includes these open-source libraries.\n\n${parts.join('\n')}`.replaceAll('\r\n', '\n'));
   return names.size;
 }
 

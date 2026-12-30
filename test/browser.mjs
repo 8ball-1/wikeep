@@ -397,7 +397,7 @@ try {
     await mia.getByRole('heading', { name: /Everything Northwind/ }).waitFor();
   });
   await step('runs the examples in the docs', async () => {
-    const code = (file, lang) => [...readFileSync(`docs/${file}.md`, 'utf8').matchAll(new RegExp('^```' + lang + '\\n([\\s\\S]*?)^```', 'gm'))].map((m) => m[1]);
+    const code = (file, lang) => [...readFileSync(`docs/${file}.md`, 'utf8').replaceAll('\r\n', '\n').matchAll(new RegExp('^```' + lang + '\\n([\\s\\S]*?)^```', 'gm'))].map((m) => m[1]);
     // A plugin with a block, and one with an action
     const [stars, words] = code('plugins', 'js');
     for (const [about, js] of [[JSON.parse(code('plugins', 'json')[0]), stars], [{ id: 'words', name: 'Words', about: '', version: '1', author: '' }, words]]) {
