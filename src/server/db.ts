@@ -2,6 +2,7 @@ import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlit
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import * as report from './report.ts';
 
 /** Every change ever made to how data is stored, in order. Never edit one that has been released; add a new one. */
 export const MIGRATIONS = [
@@ -222,6 +223,15 @@ export const MIGRATIONS = [
   CREATE INDEX comments_user ON comments (user_id);
   CREATE INDEX activity_user ON activity (user_id);
   `,
+  `
+  -- The text of old versions moves into packs. size is how long it was, pack is where it went.
+  ALTER TABLE revisions ADD COLUMN size INTEGER;
+  ALTER TABLE revisions ADD COLUMN pack INTEGER;
+  CREATE TABLE packs (id INTEGER PRIMARY KEY, page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, body BLOB NOT NULL);
+  CREATE INDEX packs_page ON packs (page_id);
+  CREATE INDEX revisions_loose ON revisions (page_id, saved_at) WHERE pack IS NULL;
+  CREATE INDEX revisions_pack ON revisions (pack) WHERE pack IS NOT NULL;
+  `,
 ];
 
 /** Which version of the data this program writes. */
@@ -315,7 +325,7 @@ export class Db {
     }
     const later = this.later;
     this.later = [];
-    for (const f of later) try { f(); } catch (e) { console.error(e); }
+    for (const f of later) try { f(); } catch (e) { report.problem('Something that follows a change did not work.', e); }
     return out;
   }
   /** Runs `fn` once the changes being made are safely stored, or now if there are none. Dropped if they fail. */

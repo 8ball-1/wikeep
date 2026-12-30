@@ -1,6 +1,7 @@
 import type { Access, Actor } from './core.ts';
 import type { Db } from './db.ts';
 import { type Hit, freshness, pageLinks, ranges, snippet } from '../shared/text.ts';
+import * as report from './report.ts';
 
 const quote = (w: string) => `"${w.replace(/"/g, '""')}"`;
 const like = (w: string) => `%${w.replace(/[\\%_]/g, '\\$&')}%`;
@@ -70,7 +71,7 @@ export class Search {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       let left = true;
-      try { left = !this.catchUp(); } catch (e) { console.error(`Search is not up to date yet, and will be tried again. ${(e as Error).message}`); this.soon(30_000); return; }
+      try { left = !this.catchUp(); } catch (e) { report.problem(`Search is not up to date yet, and will be tried again. ${(e as Error).message}`); this.soon(30_000); return; }
       if (left) this.soon(this.db.get('SELECT 1 FROM to_index WHERE n NOT IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify([...this.resting.keys()])) ? 20 : 2500);
     }, ms);
     this.timer.unref();

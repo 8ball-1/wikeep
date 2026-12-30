@@ -29,7 +29,7 @@ Bodies and answers are JSON. An error has a plain sentence in `error` and a matc
 | `PATCH /api/pages/:page` | Changes `title`, `icon`, `tags`, `owner`, `reviewDays` or `template` |
 | `POST /api/pages/:page/move` | Moves it. Send `space`, `parent` and `before` |
 | `DELETE /api/pages/:page` | Moves it to the trash |
-| `GET /api/pages/:page/history` | Its versions |
+| `GET /api/pages/:page/history` | Its versions, newest first, a hundred at a time. Add `before` with the `id` of the last one you have to go on |
 | `POST /api/pages/:page/files?name=plan.pdf` | Uploads a file. Send the file itself as the body. The answer has its `url` |
 | `GET /api/spaces/:space/export` | The whole space as a zip of Markdown |
 

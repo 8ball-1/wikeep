@@ -289,9 +289,10 @@ try {
   const make = (title, body) => olga.evaluate(async ([t, b]) => { const post = (p, x) => fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }).then((r) => r.json()); const space = (await fetch('/api/me').then((r) => r.json())).spaces[0].id; return (await post('/api/pages', { space, title: t, body: b })).id; }, [title, body]);
 
   await step('changes settings, and tells a chat app about a new page', async () => {
-    for (const [tab, name] of [['wiki', 'At a glance'], ['chat', 'Send news to chat'], ['signin', 'Single sign-on'], ['extras', 'Ask the wiki'], ['people', 'Groups']]) {
+    for (const [tab, name] of [['wiki', 'At a glance'], ['chat', 'Send news to chat'], ['signin', 'Single sign-on'], ['extras', 'Ask the wiki'], ['people', 'Groups'], ['health', 'Details']]) {
       await olga.goto(`${base}/settings/${tab}`);
       await olga.getByRole('heading', { name, exact: true }).waitFor();
+      if (tab === 'wiki') { await olga.getByLabel('Send the copy every day').check(); await olga.getByLabel('Bucket').waitFor(); }
       if (shots) { await olga.waitForTimeout(300); const h = await olga.evaluate(() => document.querySelector('.main .sheet').scrollHeight); await olga.setViewportSize({ width: 1380, height: Math.min(3200, h + 60) }); await shot(olga, `settings-${tab}`); await olga.setViewportSize({ width: 1380, height: 860 }); }
     }
     await olga.goto(`${base}/settings/extras`);

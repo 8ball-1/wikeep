@@ -387,7 +387,13 @@ export function Diff({ before, after }: { before: string; after: string }) {
 /** Everyone who typed while this version was made. */
 const writers = (v: any) => new Intl.ListFormat(language).format([v.who?.name ?? t('Someone'), ...v.with.map((p: Person) => p.name)]);
 function Versions({ page }: { page: Page }) {
-  const { data } = useLoad(() => api<any[]>(`/pages/${page.id}/history`), [page.id, page.updatedAt]);
+  const { data: newest, reload } = useLoad(() => api<any[]>(`/pages/${page.id}/history`), [page.id, page.updatedAt]);
+  const [older, setOlder] = useState<any[]>([]);
+  const [more, setMore] = useState(true);
+  useEffect(() => { setOlder([]); setMore(true); }, [newest]);
+  const data = newest && [...newest, ...older];
+  const all = !!newest && (newest.length < 100 || !more);
+  const showOlder = async () => { const next = await attempt(() => api<any[]>(`/pages/${page.id}/history?before=${data!.at(-1).id}`)); if (next) { setOlder((o) => [...o, ...next]); setMore(next.length === 100); } };
   const show = (v: any, newest: boolean) => {
     const View = () => {
       const { data: d, error } = useLoad(() => api<any>(`/pages/${page.id}/history/${v.id}`), []);
@@ -396,13 +402,13 @@ function Versions({ page }: { page: Page }) {
           {error && <p class="error">{error.message}</p>}
           {v.note && <p>{v.note}</p>}
           {d && <Diff before={d.before} after={d.body} />}
-          <div class="actions"><button type="button" class="plain" onClick={close}>{t('Close')}</button>{page.canEdit && !newest && d && <button type="button" class="primary" onClick={async () => { if (await attempt(() => api(`/pages/${page.id}/history/${v.id}`, { method: 'POST' }), t('The page is back to that version'))) { close(); bump(`page:${page.id}`); } }}>{t('Go back to this version')}</button>}</div>
+          <div class="actions">{page.canManage && !newest && d && <button type="button" class="plain bad" onClick={() => confirmThen(t('Delete this version?'), t('For when something ended up here that nobody should see, such as a password. It cannot be undone. Copies of the wiki made earlier still have it.'), t('Delete version'), async () => { await api(`/pages/${page.id}/history/${v.id}`, { method: 'DELETE' }); reload(); return true; })}>{t('Delete')}</button>}<button type="button" class="plain" onClick={close}>{t('Close')}</button>{page.canEdit && !newest && d && <button type="button" class="primary" onClick={async () => { if (await attempt(() => api(`/pages/${page.id}/history/${v.id}`, { method: 'POST' }), t('The page is back to that version'))) { close(); bump(`page:${page.id}`); } }}>{t('Go back to this version')}</button>}</div>
         </Dialog>
       );
     };
     open(<View />);
   };
-  return <div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{writers(v)}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('AI')}</span>}</strong><small>{v.note || (n === data.length - 1 ? t('Created the page') : v.via === 'import' ? t('Imported') : v.via === 'api' ? t('Changed it with a script') : t('Edited'))}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>;
+  return <><div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{writers(v)}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('AI')}</span>}</strong><small>{v.note || (all && n === data.length - 1 ? t('Created the page') : v.via === 'import' ? t('Imported') : v.via === 'api' ? t('Changed it with a script') : t('Edited'))}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>{newest && !all && <button type="button" class="spaced" onClick={() => void showOlder()}>{t('Show older versions')}</button>}</>;
 }
 export interface Suggestion { id: string; kind: 'edit' | 'new'; page: string | null; title: string; note: string; via: string; at: number; base: string; body: string; space: string; who: Person | null }
 export function SuggestionCard({ g, canEdit, onDone }: { g: Suggestion; canEdit: boolean; onDone: () => void }) {

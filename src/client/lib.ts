@@ -8,7 +8,7 @@ export interface Me {
   team: string; setup?: boolean; signedOut?: boolean; version: string; base: string; maxUpload: number;
   ways?: { id: string; name: string }[]; passwords?: boolean; directory?: boolean; canReset?: boolean; plugins: { id: string; hash: string; css: boolean }[]; css: string; canAsk: boolean; canMail: boolean;
   user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; color: string; lang: string; emailNotices: boolean; twoStep: boolean; hasPassword: boolean; byPassword: boolean }; spaces: Space[]; unread: number;
-  mustTwoStep?: boolean; rules: { publicLinks: boolean; canMakeSpaces: boolean; exports: 'readers' | 'managers' };
+  mustTwoStep?: boolean; rules: { publicLinks: boolean; canMakeSpaces: boolean; exports: 'readers' | 'managers'; trashDays: number };
 }
 export interface Page {
   id: string; title: string; icon: string; body: string; space: { id: string; name: string; icon: string }; parent: string | null;
@@ -33,7 +33,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && state.me && !state.me.signedOut && !path.startsWith('/shared')) void loadMe();
-    throw new ApiError(res.status, data.error ? t(data.error) : t('Something went wrong. Try again.'));
+    throw new ApiError(res.status, `${data.error ? t(data.error) : t('Something went wrong. Try again.')}${data.ref ? ` (${data.ref})` : ''}`);
   }
   return data as T;
 }

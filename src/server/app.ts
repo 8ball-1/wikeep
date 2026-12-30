@@ -10,6 +10,7 @@ import { Access, type Actor, Fail, People, type Rules, checkPassword, goodEmail,
 import { type Db, newId } from './db.ts';
 import { join as joinPath } from 'node:path';
 import { type AskSettings, NO_ASK, ask } from './ask.ts';
+import { type Away, NO_AWAY, awayFromEnv } from './away.ts';
 import { Copies } from './copies.ts';
 import { Files, exportSpace, importZip, store } from './files.ts';
 import { Live } from './live.ts';
@@ -18,6 +19,9 @@ import { Events } from './events.ts';
 import { Pages, Ready } from './pages.ts';
 import { Readers } from './readers.ts';
 import { Scim } from './scim.ts';
+import { Health } from './health.ts';
+import { Metrics } from './metrics.ts';
+import * as report from './report.ts';
 import { HOOK_EVENTS, Hooks, Mail, type MailSettings, NO_MAIL, mailNotices, message, slackCommand } from './outgoing.ts';
 import { Plugins } from './plugins.ts';
 import { type Directory, NO_DIRECTORY, type Provider, SignOn, askDirectory, checkSecondStep, newRecoveryCodes, newTotpSecret, totpCode, welcome } from './signin.ts';
@@ -37,6 +41,10 @@ export interface Options {
   program?: string;
   /** The thread that answers heavy questions. */
   reader?: URL;
+  /** Whoever knows this may read /metrics. Without it there is nothing there. */
+  metricsKey?: string;
+  /** Writes a line to the log for every request. */
+  logRequests?: boolean;
 }
 interface Ctx { req: IncomingMessage; res: ServerResponse; url: URL; p: string[]; actor: Actor; ip: string; base: string }
 type Handler = (c: Ctx) => unknown | Promise<unknown>;
@@ -67,6 +75,8 @@ export function createApp(db: Db, opts: Options) {
   pages.happened = (...a) => hooks.happened(...a);
   const maxUpload = (opts.maxUploadMb ?? 50) * 1024 * 1024;
   const copies = new Copies(db, opts.program);
+  const metrics = new Metrics();
+  const health = new Health({ db, live, copies, mail, metrics, version: opts.version, home, trustProxy: !!opts.trustProxy });
   /** For things that are on their way in. Whatever a crash left there is of no use. */
   const waiting = join(db.dir, 'tmp');
   rmSync(waiting, { recursive: true, force: true });
@@ -90,7 +100,7 @@ export function createApp(db: Db, opts: Options) {
     const t = setInterval(() => {
       if (busy) return;
       busy = true;
-      void (async () => run())().catch((e) => console.error(`${what} did not work this time: ${(e as Error).message}`)).finally(() => { busy = false; });
+      void (async () => run())().catch((e) => report.problem(`${what} did not work this time: ${(e as Error).message}`)).finally(() => { busy = false; });
     }, ms);
     t.unref();
     return t;
@@ -99,9 +109,15 @@ export function createApp(db: Db, opts: Options) {
     every(3_600_000, 'Reminding people about checks', () => pages.remind()),
     every(20_000, 'Sending messages', () => Promise.all([hooks.flush(), mailNotices(db, pages, people, mail, home())])),
     every(1_800_000, 'The daily copy', () => copies.daily()),
-    every(6 * 3_600_000, 'Tidying up', () => { db.raw.exec('PRAGMA optimize'); files.remove(files.check().spare); }),
+    every(6 * 3_600_000, 'Tidying up', async () => {
+      db.raw.exec('PRAGMA optimize');
+      if (people.rules.trashDays) files.remove(pages.emptyTrash(people.rules.trashDays));
+      files.remove(files.check().spare);
+      await pages.versions.pack();
+    }),
+    every(DAY, 'Looking for a newer version', () => health.askForUpdate()),
   ];
-  const firstReminder = setTimeout(() => { try { pages.remind(); } catch (e) { console.error(e); } }, 5_000);
+  const firstReminder = setTimeout(() => { try { pages.remind(); } catch (e) { report.problem('Reminding people about checks did not work.', e); } }, 5_000);
   firstReminder.unref();
 
   // ---------- long jobs, such as an import ----------
@@ -111,7 +127,7 @@ export function createApp(db: Db, opts: Options) {
     for (const [k, j] of jobs) if (j.ended && Date.now() - j.ended > 3_600_000) jobs.delete(k);
     const job: Job = { id: newId(16), user, done: 0, total: 0, wait: Promise.resolve() };
     job.wait = run((done, total) => { job.done = Math.round(done); job.total = total; }).then((r) => { job.result = r; return r; }, (e) => {
-      if (!(e instanceof Fail)) console.error(e);
+      if (!(e instanceof Fail)) report.problem('A long job did not work.', e);
       job.error = e instanceof Fail ? e.message : 'Something went wrong on the server. The details are in its log.';
       throw e;
     }).finally(() => { job.ended = Date.now(); });
@@ -196,11 +212,16 @@ export function createApp(db: Db, opts: Options) {
   // HEAD gets the answer of GET without the body. Not here, because asking for these does something
   // (starts or ends a sign-in, remembers a visit, writes in the log) or gives an answer that never ends.
   const GET_ONLY = new Set(['/api/sso/:id', '/api/sso/:id/back', '/api/pages/:id', '/api/spaces/:id/export', '/api/stream']);
-  const routes: { method: string; head: boolean; test: RegExp; open: boolean; run: Handler }[] = [];
-  const on = (method: string, path: string, run: Handler, open = false) => routes.push({ method, head: method === 'GET' && !GET_ONLY.has(path), test: new RegExp(`^${path.replace(/:\w+/g, '([A-Za-z0-9_-]+)')}$`), open, run });
+  const routes: { method: string; path: string; head: boolean; test: RegExp; open: boolean; run: Handler }[] = [];
+  const on = (method: string, path: string, run: Handler, open = false) => routes.push({ method, path, head: method === 'GET' && !GET_ONLY.has(path), test: new RegExp(`^${path.replace(/:\w+/g, '([A-Za-z0-9_-]+)')}$`), open, run });
   const anyone = (method: string, path: string, run: Handler) => on(method, path, run, true);
 
   anyone('GET', '/healthz', () => { db.get('SELECT 1'); return live.trouble ? { ok: true, saving: false } : { ok: true }; });
+  if (opts.metricsKey) anyone('GET', '/metrics', (c) => {
+    const given = /^Bearer (\S+)$/i.exec(c.req.headers.authorization ?? '')?.[1] ?? '';
+    if (!timingSafeEqual(Buffer.from(sha(given)), Buffer.from(sha(opts.metricsKey!)))) { limit(`metrics:${c.ip}`, 100); throw new Fail(401, 'The key is missing or wrong.'); }
+    c.res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8', 'cache-control': 'no-store' }).end(metrics.text(health.readings()));
+  });
 
   anyone('GET', '/api/me', (c) => {
     if (empty()) return { setup: true };
@@ -213,7 +234,7 @@ export function createApp(db: Db, opts: Options) {
       spaces: db.all<any>('SELECT id, name, icon, about, private, team_role FROM spaces ORDER BY position, name').filter((s) => levels.has(s.id)).map((s) => ({ id: s.id, name: s.name, icon: s.icon, about: s.about, private: !!s.private, teamRole: s.team_role, level: levels.get(s.id) })),
       unread: db.get<{ c: number }>('SELECT count(*) c FROM notices WHERE user_id = ? AND read = 0', a.user.id)!.c,
       ...(mustTwoStep(a) ? { mustTwoStep: true, spaces: [], unread: 0 } : {}),
-      rules: { publicLinks: people.rules.publicLinks, canMakeSpaces: mayMakeSpaces(a), exports: people.rules.exports },
+      rules: { publicLinks: people.rules.publicLinks, canMakeSpaces: mayMakeSpaces(a), exports: people.rules.exports, trashDays: people.rules.trashDays },
     };
   });
 
@@ -259,7 +280,7 @@ export function createApp(db: Db, opts: Options) {
     const d = directory();
     if (!user && d.on) {
       let found = null;
-      try { found = await askDirectory(d, name, password); } catch (e) { if (e instanceof Fail) throw e; console.error(`The company directory did not answer: ${(e as Error).message}`); throw new Fail(502, 'The company directory is not answering. Try again soon.'); }
+      try { found = await askDirectory(d, name, password); } catch (e) { if (e instanceof Fail) throw e; report.problem(`The company directory did not answer: ${(e as Error).message}`); throw new Fail(502, 'The company directory is not answering. Try again soon.'); }
       if (found) { user = welcome(db, people, found, { join: d.join, domains: [], name: 'the company directory' }, null, c.ip); way = 'directory'; if (found.groups) keepGroups(db, user.id, 'directory', found.groups); }
     }
     if (!user) { log(db, null, 'login.failed', name, c.ip); throw new Fail(401, d.on ? 'That name and password do not match.' : 'That email and password do not match.'); }
@@ -278,7 +299,7 @@ export function createApp(db: Db, opts: Options) {
   // single sign-on
   const back = (c: Ctx, id: string) => `${c.base}/api/sso/${id}/back`;
   const problem = (c: Ctx, e: unknown) => {
-    if (!(e instanceof Fail)) console.error(`Single sign-on failed: ${(e as Error).message}`);
+    if (!(e instanceof Fail)) report.problem(`Single sign-on failed: ${(e as Error).message}`);
     c.res.appendHeader('set-cookie', `wk_say=${encodeURIComponent(e instanceof Fail ? e.message : 'Signing in did not work. The details are in the server log.')}; Path=/; SameSite=Lax; Max-Age=60`);
     c.res.writeHead(302, { location: '/' }).end();
   };
@@ -320,7 +341,7 @@ export function createApp(db: Db, opts: Options) {
       db.run('DELETE FROM resets WHERE user_id = ? OR expires_at < ?', u.id, Date.now());
       db.run('INSERT INTO resets (hash, user_id, expires_at) VALUES (?, ?, ?)', sha(token), u.id, Date.now() + 3_600_000);
       // Not awaited, so the reply takes the same time whether or not the account exists.
-      void mail.send(u.email, 'Set a new password', [`Hello ${u.name},`, `Someone asked to set a new password for your account on ${db.setting('team')}.`, 'If it was not you, ignore this email. Nothing has changed.'], { text: 'Set a new password', url: `${home()}/reset/${token}` }, 'This link works once, for one hour.').catch((e) => console.error(`Could not send a password email: ${e.message}`));
+      void mail.send(u.email, 'Set a new password', [`Hello ${u.name},`, `Someone asked to set a new password for your account on ${db.setting('team')}.`, 'If it was not you, ignore this email. Nothing has changed.'], { text: 'Set a new password', url: `${home()}/reset/${token}` }, 'This link works once, for one hour.').catch((e) => report.problem(`Could not send a password email: ${e.message}`));
     }
     return { ok: true };
   });
@@ -364,7 +385,7 @@ export function createApp(db: Db, opts: Options) {
     if (!them || them.disabled) throw new Fail(404, 'This link has expired or was already used. Ask for a new one.');
     readdress(db, them, r.email, { user: them }, c.ip);
     // The old address hears about it, in case it was somebody else.
-    if (mail.on) void mail.send(them.email, 'Your address was changed', [`Hello ${them.name},`, `Your account on ${db.setting('team')} now uses ${r.email}.`, 'If it was not you, tell an admin right away.']).catch((e) => console.error(`Could not email ${them.email}: ${e.message}`));
+    if (mail.on) void mail.send(them.email, 'Your address was changed', [`Hello ${them.name},`, `Your account on ${db.setting('team')} now uses ${r.email}.`, 'If it was not you, tell an admin right away.']).catch((e) => report.problem(`Could not email ${them.email}: ${e.message}`));
     pages.emit({ type: 'spaces' });
     return { email: r.email };
   });
@@ -553,7 +574,7 @@ export function createApp(db: Db, opts: Options) {
     const token = secret();
     db.run('INSERT INTO invites VALUES (?, ?, ?, ?, ?, ?)', newId(), sha(token), b.role, c.actor.user.id, Date.now(), Date.now() + 7 * DAY);
     const email = b.email ? goodEmail(b.email) : '';
-    if (email) await mail.send(email, `Join ${db.setting('team')}`, [`${c.actor.user.name} invited you to ${db.setting('team')}, the team wiki.`], { text: 'Join', url: `${home()}/join/${token}` }, 'This link works once, for 7 days.').catch((e) => { console.error(`Could not send an invite: ${e.message}`); throw new Fail(502, 'The email could not be sent. Check the email settings, or send the link yourself.'); });
+    if (email) await mail.send(email, `Join ${db.setting('team')}`, [`${c.actor.user.name} invited you to ${db.setting('team')}, the team wiki.`], { text: 'Join', url: `${home()}/join/${token}` }, 'This link works once, for 7 days.').catch((e) => { report.problem(`Could not send an invite: ${e.message}`); throw new Fail(502, 'The email could not be sent. Check the email settings, or send the link yourself.'); });
     log(db, c.actor, 'invite.created', `${b.role} ${email}`.trim(), c.ip);
     return { link: `${c.base}/join/${token}`, sent: email };
   });
@@ -764,9 +785,10 @@ export function createApp(db: Db, opts: Options) {
     return { ok: true };
   });
   on('GET', '/api/pages/:id/branch', (c) => pages.branch(c.actor, c.p[0]!, c.url.searchParams.get('below') === '1'));
-  on('GET', '/api/pages/:id/history', (c) => pages.history(c.actor, c.p[0]!));
+  on('GET', '/api/pages/:id/history', (c) => pages.history(c.actor, c.p[0]!, Number(c.url.searchParams.get('before')) || undefined));
   on('GET', '/api/pages/:id/history/:rev', (c) => pages.version(c.actor, c.p[0]!, Number(c.p[1])));
   on('POST', '/api/pages/:id/history/:rev', (c) => { pages.goBack(c.actor, c.p[0]!, Number(c.p[1])); return { ok: true }; });
+  on('DELETE', '/api/pages/:id/history/:rev', (c) => { full(c.actor); pages.dropVersion(c.actor, c.p[0]!, Number(c.p[1])); return { ok: true }; });
   on('POST', '/api/pages/:id/files', async (c) => {
     const f = await files.receive(c.actor, c.p[0]!, c.url.searchParams.get('name') ?? 'file', c.req, maxUpload);
     pages.finder.now(c.p[0]!);
@@ -821,17 +843,18 @@ export function createApp(db: Db, opts: Options) {
   anyone('POST', '/api/slack/command', async (c) => { limit(`slack:${c.ip}`, 600); return slackCommand(readers, db.setting('slackSecret') ?? '', c.req.headers, (await read(c.req, 100_000)).toString('utf8'), home()); });
 
   // running the wiki
-  const hidden = (o: any, key: string) => ({ ...o, [key]: undefined, [`${key}Set`]: !!o[key] });
+  const hidden = (o: any, ...keys: string[]) => ({ ...o, ...Object.fromEntries(keys.flatMap((k) => [[k, undefined], [`${k}Set`, !!o[k]]])) });
   on('GET', '/api/admin', (c) => {
     access.admin(c.actor);
     const isOwner = c.actor.user.role === 'owner';
     return {
-      copies: { ...copies.settings, have: copies.list(), where: copies.where, busy: !!copies.busy, trouble: copies.trouble },
-      ...(isOwner ? { base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), sso: signOn.list().map((p) => hidden(p, 'clientSecret')), ssoOnly: ssoOnly(), directory: hidden(directory(), 'bindPassword'), ask: hidden(db.json('ask', NO_ASK), 'key'), slack: !!db.setting('slackSecret'), css: db.setting('css') ?? '', plugins: plugins.list(), rules: people.rules, scim: { on: scim.on, address: `${home()}/scim/v2` } } : {}),
+      copies: { ...copies.settings, have: copies.list(), where: copies.where, busy: !!copies.busy, trouble: copies.trouble, away: copies.away.on ? { ...copies.awayState, sending: copies.sending, to: `${new URL(copies.away.endpoint).host}/${copies.away.bucket}` } : null },
+      ...(isOwner ? { away: { ...hidden(copies.away, 'secret', 'phrase'), fixed: !!awayFromEnv(process.env) }, base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), sso: signOn.list().map((p) => hidden(p, 'clientSecret')), ssoOnly: ssoOnly(), directory: hidden(directory(), 'bindPassword'), ask: hidden(db.json('ask', NO_ASK), 'key'), slack: !!db.setting('slackSecret'), css: db.setting('css') ?? '', plugins: plugins.list(), rules: people.rules, scim: { on: scim.on, address: `${home()}/scim/v2` } } : {}),
       counts: db.get('SELECT (SELECT count(*) FROM pages WHERE trashed_at IS NULL) pages, (SELECT count(*) FROM users WHERE disabled = 0) people, (SELECT count(*) FROM files) files, (SELECT coalesce(sum(size), 0) FROM files) bytes, (SELECT count(*) FROM revisions) versions, (SELECT count(DISTINCT user_id) FROM visits WHERE at > ?) active', Date.now() - 30 * DAY),
     };
   });
   const text = (v: unknown, max = 500) => String(v ?? '').trim().slice(0, max);
+  on('GET', '/api/admin/health', (c) => { access.admin(c.actor); return health.look(); });
   on('PUT', '/api/admin/:part', async (c) => {
     const part = c.p[0]!;
     // Links for a new password go out through the mail server and start with the address, so whoever sets those could open any account.
@@ -860,12 +883,28 @@ export function createApp(db: Db, opts: Options) {
       if (!Number.isInteger(days) || days < 1 || days > 365) throw new Fail(400, 'Choose between 1 and 365 days.');
       const next: Rules = {
         twoStep: b.twoStep === undefined ? old.twoStep : flag(b.twoStep), signOutDays: days, publicLinks: b.publicLinks === undefined ? old.publicLinks : flag(b.publicLinks),
+        trashDays: b.trashDays === undefined ? old.trashDays : [0, 30, 90, 365].includes(b.trashDays) ? b.trashDays : 0,
         spaces: b.spaces === undefined ? old.spaces : b.spaces === 'admins' ? 'admins' : 'everyone', exports: b.exports === undefined ? old.exports : b.exports === 'managers' ? 'managers' : 'readers',
       };
       // Nobody should lock themselves out of their own settings.
       if (next.twoStep && !old.twoStep && c.actor.way === 'password' && !mine(c.actor.user.id).twoStep) throw new Fail(400, 'Turn on two-step sign-in for yourself first.');
       db.setSetting('rules', JSON.stringify(next));
       pages.emit({ type: 'spaces' });
+    } else if (part === 'away') {
+      if (awayFromEnv(process.env)) throw new Fail(400, 'This is set where the wiki is started, so it can only be changed there.');
+      const old = db.json<Away>('away', NO_AWAY);
+      const endpoint = flag(b.on) || text(b.endpoint) ? address(b.endpoint) : '';
+      const next: Away = { on: flag(b.on), endpoint, region: text(b.region, 60) || 'us-east-1', bucket: text(b.bucket, 100), folder: text(b.folder, 100).replace(/^\/+|\/+$/g, ''), keyId: text(b.keyId, 200), secret: b.secret ? String(b.secret).trim() : endpoint === old.endpoint ? old.secret : '', phrase: flag(b.unlock) ? '' : b.phrase ? String(b.phrase) : old.phrase, keep: Math.min(3650, Math.max(1, Math.round(Number(b.keep)) || 30)) };
+      if (next.on) {
+        if (!next.bucket || !next.keyId || !next.secret) throw new Fail(400, 'The bucket, the key and its secret are all needed.');
+        if (next.phrase && next.phrase.length < 10) throw new Fail(400, 'Use at least 10 characters.');
+        await copies.test(next).catch((e) => { throw new Fail(400, (e as Error).message); });
+      }
+      db.setSetting('away', JSON.stringify(next));
+      if (!next.on) db.run("DELETE FROM settings WHERE key = 'awayState'");
+    } else if (part === 'updates') {
+      db.setSetting('updates', flag(b.on) ? '1' : '0');
+      if (flag(b.on)) await health.askForUpdate().catch(() => { throw new Fail(502, 'GitHub did not answer. It is tried again tomorrow.'); });
     } else if (part === 'scim') {
       if (flag(b.on)) { made = secret('wks_'); db.setSetting('scimKey', sha(made)); } else db.run("DELETE FROM settings WHERE key = 'scimKey'");
     } else if (part === 'sso') {
@@ -1075,7 +1114,20 @@ export function createApp(db: Db, opts: Options) {
     if (!res.destroyed) res.writeHead(200, { ...head, 'content-encoding': 'gzip', 'content-length': body.length, vary: 'accept-encoding' }).end(body);
   }
 
+  /** Requests that are meant to take long, so they are no sign of trouble. */
+  const SLOW = /^\/(api\/(stream|ask|import|admin|sso)|mcp)\b|\/(export|files|import|print)\b/;
   async function answer(req: IncomingMessage, res: ServerResponse) {
+    const began = performance.now();
+    let route = 'other';
+    let who = '';
+    res.once('close', () => {
+      const ms = performance.now() - began;
+      if (route !== '/api/stream') metrics.answered(req.method ?? 'GET', route, res.statusCode, ms);
+      const path = (req.url ?? '').split('?')[0]!;
+      if (opts.logRequests) report.info(`${req.method} ${path} ${res.statusCode} ${Math.round(ms)} ms`, { method: req.method, route, status: res.statusCode, ms: Math.round(ms), ip: ipOf(req), ...(who ? { user: who } : {}) });
+      else if (ms > 3000 && res.writableFinished && !SLOW.test(route)) report.info(`Slow: ${req.method} ${route} took ${(ms / 1000).toFixed(1)} s`, { route, ms: Math.round(ms) });
+    });
+    if (!opts.trustProxy && req.headers['x-forwarded-for']) health.proxySeen = true;
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'same-origin');
     res.setHeader('content-security-policy', CSP);
@@ -1095,7 +1147,9 @@ export function createApp(db: Db, opts: Options) {
         if (r.method !== method && !(method === 'HEAD' && r.head)) continue;
         const m = r.test.exec(url.pathname);
         if (!m) continue;
+        route = r.path;
         const actor = r.open ? null : identify(req);
+        who = actor?.user.id ?? '';
         if (!r.open && !actor) throw new Fail(401, 'Sign in to continue.');
         if (actor && mustTwoStep(actor) && !/^\/api\/me\/two-step(\/start)?$/.test(url.pathname)) throw new Fail(403, 'Set up two-step sign-in first.');
         if (actor?.key) pace(res, actor.key);
@@ -1109,20 +1163,28 @@ export function createApp(db: Db, opts: Options) {
       }
       if (isApi) throw new Fail(404, 'There is nothing at this address.');
       if (method !== 'GET' && method !== 'HEAD') throw new Fail(405, 'That does not work here.');
-      if (url.pathname !== '/' && url.pathname !== '/index.html' && sendAsset(req, res, url.pathname.slice(1), url.pathname.startsWith('/app/'))) return;
+      if (url.pathname !== '/' && url.pathname !== '/index.html' && sendAsset(req, res, url.pathname.slice(1), url.pathname.startsWith('/app/'))) { route = 'app files'; return; }
       if (/\.\w{2,5}$/.test(url.pathname) || !sendAsset(req, res, 'index.html', false)) throw new Fail(404, 'There is nothing at this address.');
     } catch (e) {
       // They closed the tab or lost their connection. Nobody is left to answer.
       if (/^(ECONNRESET|ERR_STREAM_PREMATURE_CLOSE|EPIPE)$/.test((e as any)?.code)) { res.destroy(); return; }
       // A full or failing disk is not the visitor's fault, and not a mystery either.
       const known = e instanceof Fail ? e : /database or disk is full|disk I\/O error|readonly database|ENOSPC|EROFS/.test((e as Error)?.message) ? new Fail(507, 'The server cannot save this right now. Its disk may be full.') : null;
-      if (known !== e) console.error(e);
+      // The person gets a short code, and whoever runs the wiki finds the whole story in the log under it.
+      const ref = known ? undefined : randomBytes(3).toString('hex');
+      if (known !== e) report.problem(`${method} ${route} did not work${ref ? ` (${ref})` : ''}.`, e, { route, ...(ref ? { ref } : {}) });
       if (res.headersSent) { res.destroy(); return; }
-      res.writeHead(known?.status ?? 500, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: known?.message ?? 'Something went wrong on the server. The details are in its log.' }));
+      res.writeHead(known?.status ?? 500, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ error: known?.message ?? 'Something went wrong on the server. The details are in its log.', ref }));
     }
   }
 
   const server: Server = createServer((req, res) => { void answer(req, res); });
+  // A slow connection may take as long as it needs for a large file. Only one that has gone quiet is closed.
+  server.requestTimeout = 0;
+  server.headersTimeout = 90_000;
+  server.setTimeout(600_000);
+  // Proxies keep connections open for a minute or so. If we close first, someone gets an error for no reason.
+  server.keepAliveTimeout = 85_000;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     const refuse = (line: string) => { socket.end(`HTTP/1.1 ${line}\r\nconnection: close\r\n\r\n`); };
@@ -1146,6 +1208,7 @@ export function createApp(db: Db, opts: Options) {
       pages.stop();
       await readers.stop();
       events.stop();
+      metrics.stop();
       server.closeAllConnections();
       await new Promise((done) => server.close(done));
       db.close();

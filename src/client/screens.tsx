@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { type Me, type Person, LANGUAGES, ago, api, attempt, bump, count, day, exact, go, keep, loadMe, loadPlugins, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { Prose, type Suggestion, SuggestionCard } from './page.tsx';
 import { askTemplate, link, newPage, newSpace } from './shell.tsx';
-import { AutomaticAccounts, Devices, LeftSpaces, MyData, RulesSettings } from './account.tsx';
+import { AutomaticAccounts, AwaySettings, Devices, LeftSpaces, MyData, RulesSettings } from './account.tsx';
+import { HealthSettings } from './health.tsx';
 import { ChatSettings, ExtraSettings, Groups, SignInSettings, WikiSettings } from './admin.tsx';
 import { Avatar, Choice, Copy, Dialog, Emoji, Field, Form, Icon, Mark, Menu, close, confirmThen, open } from './ui.tsx';
 
@@ -130,12 +131,12 @@ const ROLES = (): Record<string, string> => ({ owner: t('Owner'), admin: t('Admi
 export function Settings({ tab }: { tab: string }) {
   const me = use((s) => s.me)!;
   const admin = me.user.role === 'owner' || me.user.role === 'admin';
-  const tabs: [string, string][] = [['', t('You')], ['ai', t('AI and keys')], ...(admin ? [['people', t('People')], ['wiki', t('Wiki')], ['chat', t('Chat apps')]] as [string, string][] : []), ...(me.user.role === 'owner' ? [['signin', t('Sign-in')], ['extras', t('Add-ons')]] as [string, string][] : []), ...(admin ? [['activity', t('Activity')]] as [string, string][] : [])];
+  const tabs: [string, string][] = [['', t('You')], ['ai', t('AI and keys')], ...(admin ? [['people', t('People')], ['wiki', t('Wiki')], ['chat', t('Chat apps')]] as [string, string][] : []), ...(me.user.role === 'owner' ? [['signin', t('Sign-in')], ['extras', t('Add-ons')]] as [string, string][] : []), ...(admin ? [['activity', t('Activity')], ['health', t('Health')]] as [string, string][] : [])];
   return (
     <div class="sheet">
       <h1>{t('Settings')}</h1>
       <nav class="tabs" aria-label={t('Settings')}>{tabs.map(([k, label]) => <a key={k} aria-current={k === tab ? 'page' : undefined} {...link(k ? `/settings/${k}` : '/settings')}>{label}</a>)}</nav>
-      {tab === 'ai' ? <Keys me={me} /> : tab === 'people' && admin ? <><Folks me={me} />{me.user.role === 'owner' && <LeftSpaces />}<Groups /></> : tab === 'wiki' && admin ? <WikiSettings /> : tab === 'chat' && admin ? <ChatSettings me={me} /> : tab === 'signin' && me.user.role === 'owner' ? <><RulesSettings me={me} /><SignInSettings me={me} /><AutomaticAccounts /></> : tab === 'extras' && me.user.role === 'owner' ? <ExtraSettings /> : tab === 'activity' && admin ? <Activity /> : <You me={me} />}
+      {tab === 'ai' ? <Keys me={me} /> : tab === 'people' && admin ? <><Folks me={me} />{me.user.role === 'owner' && <LeftSpaces />}<Groups /></> : tab === 'wiki' && admin ? <><WikiSettings />{me.user.role === 'owner' && <AwaySettings />}</> : tab === 'chat' && admin ? <ChatSettings me={me} /> : tab === 'signin' && me.user.role === 'owner' ? <><RulesSettings me={me} /><SignInSettings me={me} /><AutomaticAccounts /></> : tab === 'extras' && me.user.role === 'owner' ? <ExtraSettings /> : tab === 'activity' && admin ? <Activity /> : tab === 'health' && admin ? <HealthSettings me={me} /> : <You me={me} />}
     </div>
   );
 }
@@ -269,7 +270,7 @@ function Folks({ me }: { me: Me }) {
 const DID = (): Record<string, string> => ({
   login: t('Signed in'), 'login.failed': t('Failed sign-in'), 'person.joined': t('Joined'), 'person.role': t('Changed a role'), 'person.removed': t('Removed a person'), 'person.returned': t('Let a person back in'), 'invite.created': t('Created an invite'),
   'key.created': t('Created a key'), 'key.removed': t('Removed a key'), 'space.created': t('Created a space'), 'space.private': t('Made a space private'), 'space.open': t('Opened a space to the team'), 'space.deleted': t('Deleted a space'), 'space.member': t('Changed who can open a space'), 'space.exported': t('Exported a space'), 'space.imported': t('Imported pages'),
-  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'page.limits': t('Changed who can open a page'), 'owner.changed': t('Changed the owner'), 'device.out': t('Signed out a device'), 'person.out': t('Signed someone out everywhere'), 'person.email': t('Changed an address'), 'person.erased': t('Forgot a person'), 'space.adopted': t('Took over a private space'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
+  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'page.limits': t('Changed who can open a page'), 'owner.changed': t('Changed the owner'), 'device.out': t('Signed out a device'), 'person.out': t('Signed someone out everywhere'), 'person.email': t('Changed an address'), 'person.erased': t('Forgot a person'), 'space.adopted': t('Took over a private space'), 'version.deleted': t('Deleted an old version'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
   'group.created': t('Created a group'), 'group.deleted': t('Deleted a group'), 'group.member': t('Changed who is in a group'), 'hook.created': t('Added a chat app'), 'hook.removed': t('Removed a chat app'), 'plugin.added': t('Added a plugin'), 'plugin.removed': t('Removed a plugin'), 'plugin.on': t('Switched on a plugin'), 'plugin.off': t('Switched off a plugin'), 'password.reset': t('Password reset on the server'),
 });
 function Activity() {

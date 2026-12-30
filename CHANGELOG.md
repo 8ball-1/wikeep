@@ -28,6 +28,19 @@
 - Forget someone who left: their name and activity go, what they wrote stays
 - Everyone can download what the wiki knows about them
 
+**Running it**
+- A health page says what needs a look: the disk, copies, email, encryption, search
+- Send the daily copy to Amazon S3, Cloudflare R2, Backblaze B2, MinIO and others, locked with a passphrase if you want
+- `wikeep download` brings a copy back on a new server
+- `/metrics` for Prometheus, and logs as JSON
+- When something goes wrong, people see a short code that leads to the right place in the log
+- Old versions take a small part of the room they did. Every version is still there, and the history shows all of them.
+- Delete one old version for good, for when somebody pasted a password
+- The trash can empty itself after 30 days, 90 days or a year
+- Large files over a slow connection are no longer cut off after five minutes
+- Hear about new versions, if you want to
+- A guide for running Wikeep for a team: docs/run.md
+
 **Tighter**
 - Only the owner can change the mail server and the wiki's address now. An admin could have used them to catch a link for a new password.
 - Someone who is signed out from somewhere else sees the sign-in page, not "Connection lost"

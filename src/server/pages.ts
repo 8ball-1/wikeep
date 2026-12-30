@@ -3,6 +3,7 @@ import { type Access, type Actor, Fail, type PageRow, People, type User, goodTex
 import { type Db, LIST, marks, newId } from './db.ts';
 import { type Live, MAX_BODY, type SaveOptions } from './live.ts';
 import { Search } from './search.ts';
+import { Versions } from './versions.ts';
 import { type Fresh, freshness, pageLinks } from '../shared/text.ts';
 
 /** Something changed that open browsers may be showing. Who is told is worked out at the moment of telling, because that can change too. */
@@ -30,6 +31,7 @@ export class Pages {
   /** Told about things that other services may want to hear of. */
   happened: (event: 'created' | 'changed' | 'comment' | 'suggestion' | 'due', page: string, who: string, via: string, text?: string) => void = () => {};
   readonly finder: Search;
+  readonly versions: Versions;
   private live: Live;
   private people: People;
   private trees = new Map<string, Whole>();
@@ -40,6 +42,7 @@ export class Pages {
   /** Without `live` it can only answer questions, which is all the reading thread does. */
   constructor(private db: Db, private access: Access, live: Live | null) {
     this.finder = new Search(db, access);
+    this.versions = new Versions(db);
     this.people = new People(db);
     this.live = live!;
     if (!live) return;
@@ -48,7 +51,7 @@ export class Pages {
     live.onPresence = (id) => this.emit({ type: 'presence', page: id });
     this.finder.soon();
   }
-  stop() { this.finder.stop(); this.storeVisits(); }
+  stop() { this.versions.stop(); this.finder.stop(); this.storeVisits(); }
 
   private treeChanged(space: string, pages?: string[]) {
     this.db.after(() => this.trees.delete(space));
@@ -455,6 +458,16 @@ export class Pages {
     this.treeChanged(p.space_id, [id]);
     return files;
   }
+  /** Deletes for good what has been in the trash for this many days. Returns the ids of the files that belonged to it. */
+  emptyTrash(days: number, now = Date.now()): string[] {
+    const old = this.db.all<PageRow>('SELECT p.* FROM pages p INDEXED BY pages_trash WHERE p.trash_root IS NOT NULL AND p.trash_root = p.id AND p.trashed_at < ?', now - days * 86_400_000);
+    return old.flatMap((p) => {
+      const files = this.eraseNow(p.id);
+      log(this.db, null, 'page.erased', this.publicName(p));
+      this.treeChanged(p.space_id, [p.id]);
+      return files;
+    });
+  }
   private eraseNow(root: string): string[] {
     return this.db.tx(() => {
       const ids = JSON.stringify(this.db.all<{ id: string }>('SELECT id FROM pages WHERE trash_root = ?', root).map((r) => r.id));
@@ -543,17 +556,27 @@ export class Pages {
 
   // ---------- history ----------
 
-  history(actor: Actor, id: string) {
+  /** A hundred versions at a time, newest first. `before` is the last one the reader already has. */
+  history(actor: Actor, id: string, before = Number.MAX_SAFE_INTEGER) {
     this.access.page(actor, id);
-    return this.db.all<any>(`SELECT r.id, r.title, r.via, r.note, r.saved_at at, length(r.body) size, r.others, ${PERSON('r', 'user_id')} who FROM revisions r WHERE page_id = ? ORDER BY id DESC LIMIT 300`, id)
+    return this.db.all<any>(`SELECT r.id, r.title, r.via, r.note, r.saved_at at, coalesce(r.size, length(r.body)) size, r.others, ${PERSON('r', 'user_id')} who FROM revisions r WHERE page_id = ? AND id < ? ORDER BY id DESC LIMIT 100`, id, before)
       .map(({ others, ...r }) => ({ ...r, who: person(r.who), with: (JSON.parse(others) as string[]).map((u) => this.people.byId(u)).filter((u) => !!u).map((u) => ({ id: u.id, name: u.name, color: u.color })) }));
   }
   version(actor: Actor, id: string, rev: number) {
     this.access.page(actor, id);
-    const r = this.db.get<any>('SELECT id, title, body, saved_at at FROM revisions WHERE page_id = ? AND id = ?', id, rev);
+    const r = this.db.get<any>('SELECT id, title, body, pack, saved_at at FROM revisions WHERE page_id = ? AND id = ?', id, rev);
     if (!r) throw notFound('That version');
-    const before = this.db.get<{ body: string }>('SELECT body FROM revisions WHERE page_id = ? AND id < ? ORDER BY id DESC LIMIT 1', id, rev);
-    return { ...r, before: before?.body ?? '' };
+    const before = this.db.get<any>('SELECT id, body, pack FROM revisions WHERE page_id = ? AND id < ? ORDER BY id DESC LIMIT 1', id, rev);
+    return { id: r.id, title: r.title, at: r.at, body: this.versions.text(r) as string, before: before ? this.versions.text(before) : '' };
+  }
+  /** For when something ended up in the history that nobody should find there. */
+  dropVersion(actor: Actor, id: string, rev: number) {
+    const page = this.access.page(actor, id, 3);
+    const newest = this.db.get<{ id: number }>('SELECT id FROM revisions WHERE page_id = ? ORDER BY id DESC LIMIT 1', id);
+    if (!this.db.get('SELECT 1 FROM revisions WHERE page_id = ? AND id = ?', id, rev)) throw notFound('That version');
+    if (newest?.id === rev) throw new Fail(400, 'This is how the page is now. Change the page first, then delete this version.');
+    this.versions.remove(rev);
+    log(this.db, actor, 'version.deleted', this.publicName(page));
   }
   goBack(actor: Actor, id: string, rev: number) {
     const v = this.version(actor, id, rev);

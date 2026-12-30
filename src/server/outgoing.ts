@@ -4,6 +4,7 @@ import { type Actor, Fail, type People, type User } from './core.ts';
 import type { Db } from './db.ts';
 import type { Pages } from './pages.ts';
 import type { Readers } from './readers.ts';
+import * as report from './report.ts';
 
 // ---------- email ----------
 
@@ -13,6 +14,8 @@ export const NO_MAIL: MailSettings = { host: '', port: 587, secure: false, user:
 const html = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export class Mail {
+  /** What went wrong with the last email, until one can be sent again. */
+  trouble = '';
   constructor(private db: Db) {}
   get settings() { return this.db.json('mail', NO_MAIL); }
   get on() { return !!this.settings.host && !!this.settings.from; }
@@ -27,7 +30,8 @@ export class Mail {
         text: [...lines, ...(button ? ['', `${button.text}: ${button.url}`] : []), ...(footer ? ['', '--', footer] : [])].join('\n'),
         html: `<!DOCTYPE html><html><body style="margin:0;padding:32px 16px;background:#f4f4f2;font:16px/1.6 Inter,Helvetica,Arial,sans-serif;color:#151515"><div style="max-width:520px;margin:0 auto;padding:32px;background:#fff;border:1px solid #dcdcd8;border-radius:8px">${lines.map((l) => (l ? `<p style="margin:0 0 14px">${html(l)}</p>` : '')).join('')}${button ? `<p style="margin:24px 0 0"><a href="${html(button.url)}" style="display:inline-block;padding:12px 20px;border-radius:3px;background:#151515;color:#fff;font-weight:600;text-decoration:none">${html(button.text)}</a></p>` : ''}${footer ? `<p style="margin:26px 0 0;font-size:13px;color:#626260">${html(footer)}</p>` : ''}</div></body></html>`,
       });
-    } finally { t.close(); }
+      this.trouble = '';
+    } catch (e) { this.trouble = (e as Error).message; throw e; } finally { t.close(); }
   }
 }
 
@@ -49,7 +53,7 @@ export async function mailNotices(db: Db, pages: Pages, people: People, mail: Ma
     const lines = list.slice(0, 15).map((n) => (SAY[n.kind] ?? ((_w: string, t: string) => t))(n.who?.name ?? 'Someone', n.title));
     if (list.length > 15) lines.push(`And ${list.length - 15} more.`);
     await mail.send(user.email, lines[0]!, lines, { text: list.length === 1 ? 'Open the page' : 'See them all', url: list.length === 1 ? `${base}/p/${list[0].page}` : `${base}/notices` }, 'You can turn these emails off in Settings.')
-      .catch((e) => console.error(`Could not email ${user.email}: ${e.message}`));
+      .catch((e) => report.problem(`Could not email ${user.email}: ${e.message}`));
   }
 }
 

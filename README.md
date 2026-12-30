@@ -109,10 +109,13 @@ wikeep backup ./backup-monday       # a full copy, ready to start with --data
 wikeep export ./pages               # every page as a Markdown file
 ```
 
-You can also switch on a daily copy in **Settings → Wiki**.
+You can also switch on a daily copy in **Settings → Wiki**, and send it to any storage that speaks S3, locked with a passphrase if you like.
+
+**Settings → Health** says when something needs a look. There is more about HTTPS, monitoring, logs and moving in [Running Wikeep for a team](docs/run.md).
 
 ## More to read
 
+- [Running it for a team](docs/run.md): HTTPS, copies, monitoring, updates
 - [Sign-in](docs/sign-in.md): single sign-on, company directories, two-step sign-in
 - [Email and chat](docs/email-and-chat.md): notices, Slack and other apps, webhooks
 - [Plugins](docs/plugins.md): write your own in a few lines

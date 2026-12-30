@@ -261,10 +261,12 @@ export function Notices() {
 // ---------- trash ----------
 export function Trash({ space }: { space: string }) {
   const s = use((x) => x.me!.spaces.find((y) => y.id === space));
+  const days = use((x) => x.me!.rules.trashDays);
   const { data, error, reload } = useLoad(() => api<any[]>(`/spaces/${space}/trash`), [space]);
   if (error) return <div class="sheet"><h1>{t('Trash')}</h1><p class="error">{error.message}</p></div>;
   return (
     <div class="sheet"><h1>{tx('Trash in {0}', s?.name)}</h1>
+      {days > 0 && <p class="lead">{t('Pages here are deleted for good after {0} days.', String(days))}</p>}
       {data?.length === 0 && <p class="empty">{t('The trash is empty.')}</p>}
       <div class="rows">{data?.map((p) => <div class="row" key={p.id}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{t('Trashed {0}', ago(p.at))}{p.inside ? `, ${count(p.inside, 'with {0} page inside', 'with {0} pages inside')}` : ''}</small></span>
         <button type="button" onClick={async () => { await attempt(() => api(`/pages/${p.id}/restore`, { method: 'POST' }), t('Put back')); reload(); }}>{t('Put back')}</button>
