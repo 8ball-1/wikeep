@@ -7,7 +7,8 @@ export interface Node { id: string; parent: string | null; at: number; closed: 0
 export interface Me {
   team: string; setup?: boolean; signedOut?: boolean; version: string; base: string; maxUpload: number;
   ways?: { id: string; name: string }[]; passwords?: boolean; directory?: boolean; canReset?: boolean; plugins: { id: string; hash: string; css: boolean }[]; css: string; canAsk: boolean; canMail: boolean;
-  user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; color: string; lang: string; emailNotices: boolean; twoStep: boolean; hasPassword: boolean }; spaces: Space[]; unread: number;
+  user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; color: string; lang: string; emailNotices: boolean; twoStep: boolean; hasPassword: boolean; byPassword: boolean }; spaces: Space[]; unread: number;
+  mustTwoStep?: boolean; rules: { publicLinks: boolean; canMakeSpaces: boolean; exports: 'readers' | 'managers' };
 }
 export interface Page {
   id: string; title: string; icon: string; body: string; space: { id: string; name: string; icon: string }; parent: string | null;
@@ -157,6 +158,7 @@ function follow(key: string) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const [key, timer] of [...late]) if (!timer) { late.delete(key); follow(key); } });
 
 let stream: EventSource | null = null;
+export function stopListening() { stream?.close(); stream = null; }
 export function listen() {
   stream?.close();
   stream = new EventSource('/api/stream');
@@ -166,7 +168,13 @@ export function listen() {
     if (opened) { void loadMe(); for (const s of Object.keys(state.trees)) void loadTree(s); for (const k of Object.keys(state.version)) bump(k); }
     opened = true;
   };
-  stream.onerror = () => { set({ online: false }); if (stream?.readyState === 2) setTimeout(listen, 5000); };
+  stream.onerror = () => {
+    set({ online: false });
+    if (stream?.readyState !== 2) return; // the browser tries again by itself
+    // Refused, which is what happens to someone who was signed out from somewhere else.
+    const again = () => setTimeout(() => { if (state.me?.user) listen(); }, 5000);
+    loadMe().then((me) => { if (me.user && !me.mustTwoStep) again(); else set({ online: true, dialog: null }); }, again);
+  };
   const trees = new Map<string, ReturnType<typeof setTimeout>>();
   stream.onmessage = (m) => {
     const e = JSON.parse(m.data);

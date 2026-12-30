@@ -35,6 +35,8 @@ Bodies and answers are JSON. An error has a plain sentence in `error` and a matc
 
 People who have the page open see your change straight away, merged with what they are typing.
 
+A key can ask 1,200 times a minute. After that the answer is `429`, and `retry-after` says how many seconds to wait.
+
 ## An example
 
 Publish release notes from a script:

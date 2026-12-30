@@ -3,10 +3,10 @@ import '@fontsource-variable/inter/wght-italic.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect } from 'preact/hooks';
-import { go, listen, loadMe, state, t, toast, use } from './lib.ts';
+import { go, listen, loadMe, state, stopListening, t, toast, use } from './lib.ts';
 import { PageView } from './page.tsx';
 import { Notices, Sidebar, Trash, openPalette } from './shell.tsx';
-import { Care, Home, Join, Login, Reset, Settings, Setup, Shared, SmallBar, SpaceScreen, applyTheme } from './screens.tsx';
+import { Address, Care, Home, Join, Login, MustTwoStep, Reset, Settings, Setup, Shared, SmallBar, SpaceScreen, applyTheme } from './screens.tsx';
 import { Ask, LinkMap, PersonScreen, Present, Print } from './tools.tsx';
 import { Overlay, Toast, close } from './ui.tsx';
 
@@ -24,8 +24,8 @@ function App() {
   const path = use((s) => s.path);
   const online = use((s) => s.online);
   const outdated = use((s) => s.outdated);
-  const signedIn = !!me && !me.setup && !me.signedOut;
-  useEffect(() => { if (signedIn) listen(); }, [signedIn]);
+  const signedIn = !!me && !me.setup && !me.signedOut && !me.mustTwoStep;
+  useEffect(() => { if (signedIn) listen(); else stopListening(); }, [signedIn]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && state.me?.user) { e.preventDefault(); if (state.dialog) close(); else openPalette(); } };
     addEventListener('keydown', key);
@@ -38,8 +38,10 @@ function App() {
   if (!me) return null;
   if (me.setup) return <Setup />;
   if (a === 'reset' && b) return <Reset token={b} />;
+  if (a === 'address' && b) return <Address token={b} />;
   if (a === 'join' && b) return <Join token={b} />;
   if (me.signedOut) return <Login me={me} />;
+  if (me.mustTwoStep) return <MustTwoStep me={me} />;
   if (a === 'print' && b) return <Print id={b} below={url.searchParams.has('below')} />;
   if (a === 'present' && b) return <Present id={b} />;
   return <><Sidebar /><main class="main">{!online && <div class="offline" role="status">{t('Connection lost. Trying again…')}</div>}{online && outdated && <div class="offline" role="status">{t('Wikeep was updated.')}{' '}<button type="button" class="link" onClick={() => location.reload()}>{t('Reload to use the new version')}</button></div>}<Screen path={path} /></main></>;

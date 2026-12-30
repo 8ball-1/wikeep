@@ -433,14 +433,14 @@ function Share({ page }: { page: Page }) {
     <Dialog title={t('Share this page')}>
       <p>{page.closed === 2 ? t('People who may open this page can use this link.') : t('Your team can already open it at this link.')}</p>
       <Copy text={`${state.me!.base}/p/${page.id}`} label={t('Copy link')} />
-      <h3>{t('Share with anyone')}</h3>
+      {state.me!.rules.publicLinks ? <><h3>{t('Share with anyone')}</h3>
       {page.closed === 2 && !made && <p>{t('Only some people can open this page. A public link lets anyone who has it read it.')}</p>}
       {made ? <><p>{t('Anyone with this link can read the page.')}</p><Copy text={made} label={t('Copy link')} /></> : (
         <Form action={t('Create public link')} run={async (d) => { const r = await api<{ link: string }>(`/pages/${page.id}/shares`, { body: { subpages: !!d.subpages, password: d.password || undefined, days: d.days || undefined } }); setMade(r.link); reload(); }}>
           <div class="pair"><Choice label={t('Works for')} name="days" options={[['7', t('7 days')], ['30', t('30 days')], ['', t('Until I turn it off')]]} value="30" /><Field label={t('Password (if you want one)')} name="password" type="text" autocomplete="off" minLength={4} /></div>
           <Check label={t('Include the pages inside this one')} name="subpages" />
         </Form>)}
-      {data && data.length > 0 && <><h3>{t('Links that work now')}</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>{[t('Made by {0} {1}', s.by, ago(s.at)), s.expires && t('ends {0}', ago(s.expires)), s.password && t('needs a password'), s.subpages && t('with pages inside')].filter(Boolean).join(', ')}</small></span><button type="button" onClick={() => void navigator.clipboard?.writeText(s.link).then(() => toast(t('Link copied')))}>{t('Copy')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), t('Link turned off')); setMade(''); reload(); }}>{t('Turn off')}</button></div>)}</div></>}
+      {data && data.length > 0 && <><h3>{t('Links that work now')}</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>{[t('Made by {0} {1}', s.by, ago(s.at)), s.expires && t('ends {0}', ago(s.expires)), s.password && t('needs a password'), s.subpages && t('with pages inside')].filter(Boolean).join(', ')}</small></span><button type="button" onClick={() => void navigator.clipboard?.writeText(s.link).then(() => toast(t('Link copied')))}>{t('Copy')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), t('Link turned off')); setMade(''); reload(); }}>{t('Turn off')}</button></div>)}</div></>}</> : <p class="quiet">{t('Public links are switched off for this wiki.')}</p>}
     </Dialog>
   );
 }

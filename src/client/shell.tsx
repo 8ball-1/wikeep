@@ -175,7 +175,7 @@ export function Sidebar() {
         <a class={`side-link ${path === '/notices' ? 'current' : ''}`} {...link('/notices')}><Icon i={Bell} size={17} />{t('Notices')}{me.unread > 0 && <span class="badge">{me.unread}</span>}</a>
         <div class="trees">
           {me.spaces.map((s) => <SpaceTree key={s.id} s={s} current={current} />)}
-          {me.user.role !== 'guest' && <button type="button" class="side-link quiet" onClick={newSpace}><Icon i={Plus} size={16} />{t('New space')}</button>}
+          {me.rules.canMakeSpaces && <button type="button" class="side-link quiet" onClick={newSpace}><Icon i={Plus} size={16} />{t('New space')}</button>}
         </div>
         <div class="side-foot">
           <a class="me" {...link('/settings')}><Avatar who={me.user} size={28} /><span>{me.user.name}</span></a>

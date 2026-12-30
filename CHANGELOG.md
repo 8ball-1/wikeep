@@ -18,6 +18,21 @@
 - Limit a page to some people or groups, for opening or only for editing. It counts for the pages inside it, and nobody else sees that the page exists.
 - `wikeep owner` makes someone the owner when the owner is gone
 
+**For companies**
+- Okta, Microsoft Entra and other systems can add and remove people and groups by themselves (SCIM 2.0)
+- Groups can come from single sign-on or the company directory
+- Rules for everyone: two-step sign-in, public links, how long people stay signed in, who can create spaces, who can export
+- See where you are signed in, and sign out a lost phone from anywhere
+- Change your email address
+- Hand the wiki over to a new owner, and pick up private spaces whose people have all left
+- Forget someone who left: their name and activity go, what they wrote stays
+- Everyone can download what the wiki knows about them
+
+**Tighter**
+- Only the owner can change the mail server and the wiki's address now. An admin could have used them to catch a link for a new password.
+- Someone who is signed out from somewhere else sees the sign-in page, not "Connection lost"
+- A script that asks too often is slowed down, so it cannot slow the wiki down for people
+
 **Smaller things**
 - People who type at the same time share one entry in the history, with all their names on it
 - Mentioning @Samuel no longer tells Sam too

@@ -142,6 +142,22 @@ describe('company directory', () => {
     for (const [email, password] of [['lee', 'wrong'], ['lee', ''], ['*', 'lees password'], ['lee)(uid=*', 'lees password'], ['nobody', 'x']]) assert.equal((await w.nobody.post('/login', { email, password })).status, 401, email);
     assert.ok(seen.every((f) => !/\(uid=\*\)/.test(f)), 'special letters are escaped');
   });
+  it('asks them for a second step too when everyone needs one, because a directory only checks a password', async () => {
+    const step = () => Math.floor(Date.now() / 30_000);
+    const mine = (await w.owner.post('/me/two-step/start')).data.key;
+    await w.owner.post('/me/two-step', { key: mine, code: totpCode(mine, step()), password: w.password });
+    await w.owner.put('/admin/rules', { twoStep: true });
+    const lee = await w.session('/login', { email: 'lee', password: 'lees password' });
+    assert.equal((await lee.get('/home')).status, 403);
+    assert.deepEqual([(await lee.get('/me')).data.mustTwoStep, (await lee.get('/me')).data.user.byPassword], [true, true]);
+    const { key } = (await lee.post('/me/two-step/start')).data;
+    assert.equal((await lee.post('/me/two-step', { key, code: totpCode(key, step()) })).status, 200, 'there is no password here that could be asked for');
+    assert.equal((await lee.get('/home')).status, 200);
+    assert.deepEqual((await w.nobody.post('/login', { email: 'lee', password: 'lees password' })).data, { needCode: true });
+    await lee.del('/me/two-step', {});
+    await w.owner.put('/admin/rules', { twoStep: false });
+    await w.owner.del('/me/two-step', { password: w.password });
+  });
   it('says so when the directory is down', async () => {
     await w.owner.put('/admin/directory', { on: true, url: 'ldap://127.0.0.1:1', base: 'dc=corp', join: true });
     assert.equal((await w.nobody.post('/login', { email: 'lee', password: 'lees password' })).status, 502);
@@ -206,6 +222,35 @@ describe('email', () => {
     await w.session('/login', { email: 'fay@example.com', password: 'a brand new password' });
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(got.length, n + 1, 'nothing was sent to the address without an account');
+  });
+  it('moves an account to another address once that address has answered', async () => {
+    const ida = await w.invite('Ida Move');
+    const guest = await w.invite('Gus', 'guest');
+    const n = got.length;
+    assert.equal((await ida.post('/me/email', { email: 'ida@new.example', password: 'not my password' })).status, 403);
+    assert.equal((await ida.post('/me/email', { email: 'OLGA@example.com', password: w.password })).status, 409);
+    assert.deepEqual(await guest.post('/me/email', { email: 'olga@example.com', password: w.password }), { status: 200, data: { moved: false } }, 'a guest does not learn who is here');
+    assert.equal((await w.owner.patch(`/people/${await w.id(ida)}`, { email: 'mine@evil.example' })).status, 400, 'nobody else can point it somewhere');
+    assert.equal(got.length, n);
+    assert.deepEqual((await ida.post('/me/email', { email: 'ida@new.example', password: w.password })).data, { moved: false });
+    assert.equal(got.at(-1)!.to, 'ida@new.example');
+    const token = /https:\/\/wiki\.example\/address\/([\w-]+)/.exec(got.at(-1)!.text)![1];
+    assert.equal((await w.nobody.post(`/reset/${token}`, { password: 'a brand new password' })).status, 404, 'whoever gets that email cannot set a password with it');
+    await w.session('/login', { email: 'ida@example.com', password: w.password });
+    // A link for a new password is not good for this either, and stops working once the address changes.
+    await w.nobody.post('/forgot', { email: 'ida@example.com' });
+    await until(() => got.at(-1)!.to === 'ida@example.com', 'reset email');
+    const reset = /https:\/\/wiki\.example\/reset\/([\w-]+)/.exec(got.at(-1)!.text)![1];
+    assert.equal((await w.nobody.post(`/address/${reset}`)).status, 404);
+    await ida.post('/me/email', { email: 'ida@new.example', password: w.password });
+    const again = /https:\/\/wiki\.example\/address\/([\w-]+)/.exec(got.at(-1)!.text)![1];
+    assert.equal((await w.nobody.post(`/address/${token}`)).status, 404, 'only the newest link works');
+    assert.deepEqual(await w.nobody.post(`/address/${again}`), { status: 200, data: { email: 'ida@new.example' } });
+    assert.equal((await w.nobody.post(`/address/${again}`)).status, 404);
+    assert.equal((await w.nobody.post(`/reset/${reset}`, { password: 'a brand new password' })).status, 404);
+    await until(() => got.at(-1)!.to === 'ida@example.com' && /ida@new\.example/.test(got.at(-1)!.text), 'a word to the old address');
+    await w.session('/login', { email: 'ida@new.example', password: w.password });
+    assert.equal((await w.nobody.post('/login', { email: 'ida@example.com', password: w.password })).status, 401);
   });
   it('emails notices people have not seen, all in one, and never leaks a lost page', async () => {
     const m = await w.invite('Nia Notice');
@@ -348,7 +393,9 @@ describe('groups, reactions and settings', () => {
   });
   it('keeps sign-in, AI and plugin settings to the owner', async () => {
     const admin = await w.invite('Ada Admin', 'admin');
-    for (const part of ['sso', 'directory', 'ask', 'css', 'slack']) assert.equal((await admin.put(`/admin/${part}`, {})).status, 403, part);
+    // Whoever sets the mail server or the address could read the links that open other accounts.
+    for (const part of ['sso', 'directory', 'ask', 'css', 'slack', 'mail', 'mailtest', 'base', 'rules', 'scim']) assert.equal((await admin.put(`/admin/${part}`, {})).status, 403, part);
+    assert.equal((await admin.put('/admin/copies', { daily: true, keep: 5 })).status, 200);
     assert.equal((await admin.raw('/api/plugins', { method: 'POST', body: 'x' })).status, 403);
     assert.ok(!('sso' in (await admin.get('/admin')).data));
     const member = await w.invite('Moe Member');

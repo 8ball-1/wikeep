@@ -59,7 +59,7 @@ textarea { resize: vertical; display: block; }
 .pair { display: flex; gap: 12px; }
 .pair .field { flex: 1; min-width: 0; }
 .pair .field:has(.tiny) { flex: 0 0 76px; }
-.check { display: flex; gap: 9px; margin: 0 0 14px; cursor: pointer; }
+.check { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 14px; cursor: pointer; }
 .check input { flex: none; margin: 4px 0 0; accent-color: var(--link); }
 .dialog .rows + .pair { margin-top: 16px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -365,7 +365,7 @@ fieldset { margin: 0 0 14px; padding: 0; border: 0; } legend { margin-bottom: 8p
 @media (max-width: 760px) { .map header { padding: 14px 18px; } .year { gap: 2px; } .present { padding: 4vh 6vw 0; } }
 @media print { @page { margin: 18mm 16mm; } .no-print, .toast-place { display: none !important; } .print { overflow: visible; height: auto; } .print > * { max-width: none; padding: 0; } .contents, .print article:not(:last-child) { break-after: page; } .prose { font-size: 11pt; line-height: 1.5; } .prose pre { white-space: pre-wrap; } .prose h1, .prose h2, .prose h3 { break-after: avoid; } .prose img, .prose table tr, .prose .code, .mermaid-box, .plugin-block { break-inside: avoid; } .prose a.out::after { content: ' (' attr(href) ')'; color: #626260; font-size: .85em; } }
 
-.rows:empty { display: none; } .door form + .link { margin-top: 14px; }
+.rows:empty { display: none; } .door form + .link, .door section + .link { margin-top: 14px; }
 /* Tight letter spacing suits Latin headings but breaks Hindi, Japanese and Chinese. */
 :root:is(:lang(hi), :lang(ja), :lang(zh)) :is(*, input, button) { letter-spacing: 0 !important; } :root:lang(hi) :is(h1, h2, h3) { line-height: 1.35; }
 .rail { min-width: 0; } .rail section > div:has(> .link) { flex-wrap: wrap; gap: 8px 14px; }

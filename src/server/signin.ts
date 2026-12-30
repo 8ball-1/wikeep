@@ -13,8 +13,10 @@ export interface Provider {
   domains: string[];
   /** The provider only holds addresses your company controls, so an address proves who someone is. */
   trustEmail: boolean;
+  /** The claim that lists someone's groups, if those should be copied here. */
+  groups?: string;
 }
-export interface Outside { provider: string; subject: string; email: string; emailProven: boolean; name: string }
+export interface Outside { provider: string; subject: string; email: string; emailProven: boolean; name: string; groups?: string[] }
 
 const get = async (url: string, headers: Record<string, string> = {}) => {
   const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'wikeep', ...headers }, signal: AbortSignal.timeout(10_000), redirect: 'error' });
@@ -78,7 +80,7 @@ export class SignOn {
     const c = await this.checkToken(p, String(t.id_token ?? ''), memo.nonce);
     const email = c.email ?? (/^[^\s@]+@[^\s@]+$/.test(c.preferred_username ?? '') ? c.preferred_username : '');
     if (!email) throw new Fail(403, `${p.name} did not share your email address.`);
-    return { provider: p.id, subject: String(c.sub), email, emailProven: p.trustEmail || c.email_verified === true || c.email_verified === 'true', name: c.name || email.split('@')[0] };
+    return { provider: p.id, subject: String(c.sub), email, emailProven: p.trustEmail || c.email_verified === true || c.email_verified === 'true', name: c.name || email.split('@')[0], ...(p.groups ? { groups: (Array.isArray(c[p.groups]) ? c[p.groups] : c[p.groups] ? [c[p.groups]] : []).filter((g: unknown) => typeof g === 'string') } : {}) };
   }
 
   /** Checks the signature and every claim that ties this token to us, to this provider and to this one sign-in. */
@@ -142,8 +144,11 @@ export function welcome(db: Db, people: People, who: Outside, rules: { join: boo
 
 // ---------- company directory (LDAP and Active Directory) ----------
 
-export interface Directory { on: boolean; url: string; bindDn: string; bindPassword: string; base: string; loginAttr: string; emailAttr: string; nameAttr: string; startTls: boolean; join: boolean }
-export const NO_DIRECTORY: Directory = { on: false, url: '', bindDn: '', bindPassword: '', base: '', loginAttr: 'uid', emailAttr: 'mail', nameAttr: 'cn', startTls: false, join: true };
+export interface Directory { on: boolean; url: string; bindDn: string; bindPassword: string; base: string; loginAttr: string; emailAttr: string; nameAttr: string; groupAttr: string; startTls: boolean; join: boolean }
+export const NO_DIRECTORY: Directory = { on: false, url: '', bindDn: '', bindPassword: '', base: '', loginAttr: 'uid', emailAttr: 'mail', nameAttr: 'cn', groupAttr: '', startTls: false, join: true };
+
+/** Active Directory names a group by its whole place in the tree: CN=Finance,OU=Groups,DC=example,DC=com. */
+const groupName = (dn: string) => (/^cn=((?:\\.|[^,\\])+)/i.exec(dn)?.[1] ?? dn).replace(/\\([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(.)/g, '$1');
 
 /** Looks someone up, then signs in to the directory as them. Null means the name or password is wrong. */
 export async function askDirectory(d: Directory, login: string, password: string): Promise<Outside | null> {
@@ -155,13 +160,13 @@ export async function askDirectory(d: Directory, login: string, password: string
     if (d.startTls) await client.startTLS({});
     if (d.bindDn) await client.bind(d.bindDn, d.bindPassword);
     const attr = login.includes('@') ? d.emailAttr : d.loginAttr;
-    const { searchEntries } = await client.search(d.base, { scope: 'sub', filter: new EqualityFilter({ attribute: attr, value: login }) as Filter, attributes: [d.emailAttr, d.nameAttr], sizeLimit: 2 });
+    const { searchEntries } = await client.search(d.base, { scope: 'sub', filter: new EqualityFilter({ attribute: attr, value: login }) as Filter, attributes: [d.emailAttr, d.nameAttr, ...(d.groupAttr ? [d.groupAttr] : [])], sizeLimit: 2 });
     if (searchEntries.length !== 1) return null;
     const e = searchEntries[0]!;
     try { await client.bind(e.dn, password); } catch (x) { if (/InvalidCredentials|0x31|49/.test(`${(x as Error).name} ${(x as any).code}`)) return null; throw x; }
     const email = first(e[d.emailAttr]);
     if (!email) throw new Fail(403, 'Your entry in the company directory has no email address.');
-    return { provider: 'directory', subject: e.dn.toLowerCase(), email, emailProven: true, name: first(e[d.nameAttr]) || email };
+    return { provider: 'directory', subject: e.dn.toLowerCase(), email, emailProven: true, name: first(e[d.nameAttr]) || email, ...(d.groupAttr ? { groups: [e[d.groupAttr] ?? []].flat().map((g) => groupName(String(g))) } : {}) };
   } finally { await client.unbind().catch(() => {}); }
 }
 

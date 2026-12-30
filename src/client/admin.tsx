@@ -13,7 +13,7 @@ export function WikiSettings() {
   return (
     <>
       <section><h2>{t('At a glance')}</h2><dl class="facts"><div><dt>{t('Pages')}</dt><dd>{a.counts.pages.toLocaleString()}</dd></div><div><dt>{t('People')}</dt><dd>{a.counts.people}</dd></div><div><dt>{t('Active this month')}</dt><dd>{a.counts.active}</dd></div><div><dt>{t('Saved versions')}</dt><dd>{a.counts.versions.toLocaleString()}</dd></div><div><dt>{t('Files')}</dt><dd>{a.counts.files} ({size(a.counts.bytes)})</dd></div></dl></section>
-      <section><h2>{t('Address')}</h2><p>{t('Emails and chat messages link to this address.')}</p>{a.baseFixed ? <p><code>{a.base}</code></p> : <Form action={t('Save')} run={async (d) => { await put('base', { base: d.base }); toast(t('Saved')); reload(); }}><Field label={t('Address people use')} name="base" type="url" required defaultValue={a.base} placeholder="https://wiki.example.com" /></Form>}</section>
+      {a.mail && <><section><h2>{t('Address')}</h2><p>{t('Emails and chat messages link to this address.')}</p>{a.baseFixed ? <p><code>{a.base}</code></p> : <Form action={t('Save')} run={async (d) => { await put('base', { base: d.base }); toast(t('Saved')); reload(); }}><Field label={t('Address people use')} name="base" type="url" required defaultValue={a.base} placeholder="https://wiki.example.com" /></Form>}</section>
       <section><h2>{t('Email')}</h2><p>{t('Used for invites, forgotten passwords and notices. Any mail service that offers SMTP works.')}</p>
         <Form action={t('Save')} run={async (d) => { await put('mail', { host: d.host, port: Number(d.port), secure: d.secure === 'tls', user: d.user, password: d.password, from: d.from }); await loadMe(); toast(t('Saved')); reload(); }}>
           <div class="pair"><Field label={t('Mail server')} name="host" defaultValue={a.mail.host} placeholder="smtp.example.com" /><Field label={t('Port')} name="port" type="number" defaultValue={String(a.mail.port)} class="tiny" /></div>
@@ -21,7 +21,7 @@ export function WikiSettings() {
           <div class="pair"><Field label={t('User name')} name="user" defaultValue={a.mail.user} autocomplete="off" /><Field label={t('Password')} name="password" type="password" placeholder={kept(a.mail.passwordSet)} autocomplete="new-password" /></div>
           <Field label={t('Emails come from')} name="from" defaultValue={a.mail.from} placeholder="Our wiki <wiki@example.com>" />
         </Form>
-        {a.mail.host && <button type="button" onClick={() => attempt(() => put('mailtest'), t('Sent. Look in your inbox.'))}><Icon i={MailIcon} size={16} />{t('Send me a test')}</button>}</section>
+        {a.mail.host && <button type="button" onClick={() => attempt(() => put('mailtest'), t('Sent. Look in your inbox.'))}><Icon i={MailIcon} size={16} />{t('Send me a test')}</button>}</section></>}
       <section><h2>{t('Daily copies')}</h2><p>{tx('Keeps full copies in {0}. Put them on another disk or computer too.', <code>{a.copies.where}</code>)}</p>
         <Form action={t('Save')} run={async (d) => { await put('copies', { daily: !!d.daily, keep: Number(d.keep) }); toast(t('Saved')); reload(); }}><Check label={t('Make a copy every day')} name="daily" checked={a.copies.daily} /><Field label={t('Copies to keep')} name="keep" type="number" min={1} max={365} defaultValue={String(a.copies.keep)} class="tiny" /></Form>
         <p class="quiet">{a.copies.have.length ? count(a.copies.have.length, '{0} copy. The newest was made {1}.', '{0} copies. The newest was made {1}.', ago(Date.parse(a.copies.have[0].made))) : t('No copies yet.')}</p>
@@ -75,7 +75,7 @@ export function SignInSettings({ me }: { me: Me }) {
       <Dialog title={p ? was.name : t('Add a way to sign in')}>
         {!p && <p>{PRESETS()[preset]!.help}</p>}
         {p ? <><p>{t('Give the provider this return address:')}</p><Copy text={`${me.base}/api/sso/${p.id}/back`} label={t('Copy address')} /></> : <p class="quiet">{t('After you add it, you get a return address to give the provider.')}</p>}
-        <Form action={t('Save')} cancel run={async (d) => { const next = { id: p?.id, kind: was.kind, name: d.name, issuer: d.issuer ?? '', clientId: d.clientId, clientSecret: d.clientSecret, join: !!d.join, trustEmail: !!d.trustEmail, domains: (d.domains ?? '').split(/[\s,]+/).filter(Boolean) }; await save(p ? a.sso.map((x: any) => (x.id === p.id ? next : x)) : [...a.sso, next]); close(); if (!p) toast(t('Added. Now open it to get the return address.')); }}>
+        <Form action={t('Save')} cancel run={async (d) => { const next = { id: p?.id, kind: was.kind, name: d.name, issuer: d.issuer ?? '', clientId: d.clientId, clientSecret: d.clientSecret, join: !!d.join, trustEmail: !!d.trustEmail, groups: d.groups ?? '', domains: (d.domains ?? '').split(/[\s,]+/).filter(Boolean) }; await save(p ? a.sso.map((x: any) => (x.id === p.id ? next : x)) : [...a.sso, next]); close(); if (!p) toast(t('Added. Now open it to get the return address.')); }}>
           <Field label={t('Name on the button')} name="name" required maxLength={40} defaultValue={was.name} />
           {was.kind === 'oidc' && <Field label={t('Provider address')} name="issuer" type="url" required defaultValue={was.issuer} placeholder="https://company.okta.com" />}
           <Field label={t('Client ID')} name="clientId" required defaultValue={p?.clientId ?? ''} autocomplete="off" />
@@ -83,6 +83,7 @@ export function SignInSettings({ me }: { me: Me }) {
           <Check label={t('New people can join by themselves')} name="join" checked={p?.join} hint={t('If off, only people who already have an account can use this.')} />
           <Field label={t('Only these email domains')} name="domains" defaultValue={(p?.domains ?? []).join(', ')} placeholder="example.com" hint={t('Leave empty to allow any address.')} />
           {was.kind === 'oidc' && <Check label={t('Our company controls every address at this provider')} name="trustEmail" checked={p?.trustEmail} hint={t('Turn this on for your own Okta, Keycloak or single Microsoft tenant. Leave it off for anything the public can join.')} />}
+          {was.kind === 'oidc' && <Field label={t('Copy groups from this claim')} name="groups" defaultValue={p?.groups ?? ''} placeholder="groups" hint={t('Leave empty to not copy groups. Otherwise people join and leave them each time they sign in.')} />}
         </Form>
       </Dialog>);
   };
@@ -95,13 +96,14 @@ export function SignInSettings({ me }: { me: Me }) {
         {a.sso.length > 0 && <label class="check"><input type="checkbox" checked={a.ssoOnly} onChange={(e) => attempt(() => save(a.sso, e.currentTarget.checked))} /><span>{t('Turn off passwords')}<small>{t('Everyone except you must use single sign-on. You keep your password so you can never be locked out.')}</small></span></label>}
       </section>
       <section><h2>{t('Company directory')}</h2><p>{t('Let people sign in with their work name and password from LDAP or Active Directory.')}</p>
-        <Form action={t('Save')} run={async (x) => { await put('directory', { on: !!x.on, url: x.url, startTls: !!x.startTls, bindDn: x.bindDn, bindPassword: x.bindPassword, base: x.base, loginAttr: x.loginAttr, emailAttr: x.emailAttr, nameAttr: x.nameAttr, join: !!x.join }); toast(t('Saved')); reload(); }}>
+        <Form action={t('Save')} run={async (x) => { await put('directory', { on: !!x.on, url: x.url, startTls: !!x.startTls, bindDn: x.bindDn, bindPassword: x.bindPassword, base: x.base, loginAttr: x.loginAttr, emailAttr: x.emailAttr, nameAttr: x.nameAttr, groupAttr: x.groupAttr, join: !!x.join }); toast(t('Saved')); reload(); }}>
           <Check label={t('Use a company directory')} name="on" checked={d.on} />
           <Field label={t('Directory address')} name="url" defaultValue={d.url} placeholder="ldaps://directory.example.com" />
           <Check label={t('Switch to an encrypted connection after connecting (StartTLS)')} name="startTls" checked={d.startTls} hint={t('Not needed when the address starts with ldaps://')} />
           <div class="pair"><Field label={t('Account that can look people up')} name="bindDn" defaultValue={d.bindDn} placeholder="cn=reader,dc=example,dc=com" autocomplete="off" /><Field label={t('Its password')} name="bindPassword" type="password" placeholder={kept(d.bindPasswordSet)} autocomplete="new-password" /></div>
           <Field label={t('Where people are kept')} name="base" defaultValue={d.base} placeholder="ou=people,dc=example,dc=com" />
           <div class="pair"><Field label={t('Work name field')} name="loginAttr" defaultValue={d.loginAttr} hint={t('sAMAccountName for Active Directory')} /><Field label={t('Email field')} name="emailAttr" defaultValue={d.emailAttr} /><Field label={t('Full name field')} name="nameAttr" defaultValue={d.nameAttr} /></div>
+          <Field label={t('Copy groups from this field')} name="groupAttr" defaultValue={d.groupAttr} placeholder="memberOf" hint={t('Leave empty to not copy groups. Otherwise people join and leave them each time they sign in.')} />
           <Check label={t('New people can join by themselves')} name="join" checked={d.join} />
         </Form>
       </section>
@@ -132,15 +134,16 @@ export function ExtraSettings() {
 
 // ---------- groups ----------
 export function Groups() {
-  const { data, reload } = useLoad(() => api<{ id: string; name: string; people: Person[] }[]>('/groups'), []);
+  const { data, reload } = useLoad(() => api<{ id: string; name: string; outside: string; people: Person[] }[]>('/groups'), []);
   const { data: people } = useLoad(() => api<(Person & { disabled?: boolean })[]>('/people'), []);
   const set = async (g: string, p: string, on: boolean) => { await attempt(() => api(`/groups/${g}/people/${p}`, { method: 'PUT', body: { on } })); reload(); };
   return (
     <section><h2>{t('Groups')}</h2><p>{t('Add a group to a space once, instead of adding each person.')}</p>
       <Form action={t('Create group')} run={async (d) => { await api('/groups', { body: { name: d.name } }); reload(); }}><Field label={t('Group name')} name="name" required maxLength={60} placeholder={t('Finance')} /></Form>
       {data?.map((g) => <div class="group" key={g.id}><h3><Icon i={Users} size={16} />{g.name}<button type="button" class="plain bad" onClick={() => confirmThen(t('Delete the group “{0}”?', g.name), t('People in it lose the access it gave them.'), t('Delete group'), async () => { await api(`/groups/${g.id}`, { method: 'DELETE' }); reload(); return true; })}>{t('Delete')}</button></h3>
-        <div class="chips">{g.people.map((p) => <span class="tag" key={p.id}><Avatar who={p} size={18} />{p.name}<button type="button" aria-label={t('Remove {0}', p.name)} onClick={() => void set(g.id, p.id, false)}>×</button></span>)}
-          <select aria-label={t('Add someone to {0}', g.name)} value="" onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; if (v) void set(g.id, v, true); }}><option value="">{t('Add someone')}</option>{people?.filter((p) => !p.disabled && !g.people.some((x) => x.id === p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div></div>)}
+        {g.outside && <p class="quiet">{t('Kept up to date by your company.')}</p>}
+        <div class="chips">{g.people.map((p) => <span class="tag" key={p.id}><Avatar who={p} size={18} />{p.name}{!g.outside && <button type="button" aria-label={t('Remove {0}', p.name)} onClick={() => void set(g.id, p.id, false)}>×</button>}</span>)}
+          {!g.outside && <select aria-label={t('Add someone to {0}', g.name)} value="" onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; if (v) void set(g.id, v, true); }}><option value="">{t('Add someone')}</option>{people?.filter((p) => !p.disabled && !g.people.some((x) => x.id === p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div></div>)}
     </section>
   );
 }

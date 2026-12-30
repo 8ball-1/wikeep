@@ -17,6 +17,12 @@ export interface Actor {
   scope: 'full' | 'write' | 'suggest' | 'read';
   /** Which sign-in this is, so one device can be signed out without the others. */
   session?: string;
+  /** How they signed in: 'password', or the name of a sign-in provider. */
+  way?: string;
+  /** Set when the cookie should get a new end date. */
+  renew?: string;
+  /** Which access key was used, if any. */
+  key?: string;
 }
 
 // ---------- access: the only place that decides who can see or change what ----------
@@ -165,7 +171,12 @@ const COLORS = ['#2f6b4b', '#8a4b0c', '#336789', '#7a3f6b', '#5b4a8c', '#5f6414'
 // ---------- people and sign-in ----------
 
 const DAY = 86_400_000;
-export const SESSION_DAYS = 30;
+
+/** Rules an admin sets for everyone. */
+export interface Rules { twoStep: boolean; signOutDays: number; publicLinks: boolean; spaces: 'everyone' | 'admins'; exports: 'readers' | 'managers' }
+export const RULES: Rules = { twoStep: false, signOutDays: 30, publicLinks: true, spaces: 'everyone', exports: 'readers' };
+export interface From { ip: string; agent: string; way: string }
+export interface Session { id: string; hash: string; made_at: number; seen_at: number; ip: string; agent: string; way: string }
 
 export class People {
   private known = new Map<string, User | undefined>();
@@ -181,21 +192,31 @@ export class People {
   }
   byId(id: string): User | undefined {
     if (this.version !== this.db.accessVersion) { this.known.clear(); this.version = this.db.accessVersion; }
-    if (!this.known.has(id)) this.known.set(id, this.db.get<User>('SELECT id, email, name, role, color, disabled, created_at FROM users WHERE id = ?', id));
+    if (!this.known.has(id)) this.known.set(id, this.db.get<User>('SELECT id, email, name, role, color, disabled, created_at FROM users WHERE id = ? AND erased = 0', id));
     const user = this.known.get(id);
     return user && { ...user };
   }
-  startSession(userId: string): string {
+  get rules(): Rules { return this.db.json('rules', RULES); }
+  startSession(userId: string, from: From): string {
     const token = secret();
-    this.db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
-    this.db.run('INSERT INTO sessions VALUES (?, ?, ?)', sha(token), userId, Date.now() + SESSION_DAYS * DAY);
+    const now = Date.now();
+    this.db.run('DELETE FROM sessions WHERE expires_at < ?', now);
+    this.db.run('INSERT INTO sessions (hash, user_id, expires_at, id, made_at, seen_at, ip, agent, way) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', sha(token), userId, now + this.rules.signOutDays * DAY, newId(12), now, now, from.ip, from.agent.slice(0, 300), from.way);
     return token;
   }
-  fromSession(token: string): User | undefined {
-    const s = this.db.get<{ user_id: string }>('SELECT user_id FROM sessions WHERE hash = ? AND expires_at > ?', sha(token), Date.now());
+  /** Someone stays signed in for as long as they keep coming back. */
+  fromSession(token: string, ip = ''): { user: User; hash: string; way: string; renewed: boolean } | undefined {
+    const now = Date.now();
+    const s = this.db.get<any>('SELECT hash, user_id, seen_at, expires_at, way FROM sessions WHERE hash = ? AND expires_at > ?', sha(token), now);
     const user = s && this.byId(s.user_id);
-    return user && !user.disabled ? user : undefined;
+    if (!user || user.disabled) return undefined;
+    const until = now + this.rules.signOutDays * DAY;
+    // Written down now and then, not with every click.
+    const renewed = now - s.seen_at > 600_000;
+    if (renewed) this.db.run('UPDATE sessions SET seen_at = ?, expires_at = ?, ip = ? WHERE hash = ?', now, until, ip, s.hash);
+    return { user, hash: s.hash, way: s.way, renewed };
   }
+  sessions(userId: string): Session[] { return this.db.all<Session>('SELECT id, hash, made_at, seen_at, ip, agent, way FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY seen_at DESC', userId, Date.now()); }
   fromKey(key: string): { user: User; scope: Actor['scope']; id: string; name: string } | undefined {
     const t = this.db.get<any>('SELECT id, user_id, scope, name, used_at FROM tokens WHERE hash = ?', sha(key));
     const user = t && this.byId(t.user_id);

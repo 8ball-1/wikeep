@@ -486,6 +486,62 @@ try {
     await mia.getByRole('button', { name: 'Sign in' }).click();
     await mia.getByRole('heading', { name: /Everything Northwind/ }).waitFor();
   });
+  await step('asks everyone for a second step, lists devices, and forgets someone who left', async () => {
+    const totp = (key) => { const bits = [...key.replace(/\s/g, '')].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join(''); const n = Buffer.alloc(8); n.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000))); const h = createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(n).digest(); return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0'); };
+    const setUp = async (page, button) => {
+      await page.getByRole('button', { name: button, exact: true }).click();
+      await page.getByLabel('Code from the app').fill(totp(await page.getByLabel('Text to copy').inputValue()));
+      await page.getByRole('dialog').getByLabel('Current password').fill('correct horse battery');
+      await page.getByRole('dialog').getByRole('button', { name: 'Turn on' }).click();
+      await page.getByRole('button', { name: 'I saved them' }).click();
+    };
+    await olga.goto(`${base}/settings`);
+    await olga.locator('.row', { hasText: 'This device' }).waitFor();
+    await olga.getByRole('button', { name: 'Change address' }).click();
+    await olga.getByLabel('New email address').fill('olga.moreau@example.com');
+    await olga.getByRole('dialog').getByLabel('Current password').fill('correct horse battery');
+    await olga.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await olga.getByText('olga.moreau@example.com').first().waitFor();
+    await setUp(olga, 'Turn on');
+    await olga.goto(`${base}/settings/signin`);
+    await olga.getByLabel(/^Everyone needs two-step sign-in/).check();
+    await shot(olga, 'rules');
+    await olga.getByRole('button', { name: 'Save' }).first().click();
+    await olga.getByText('Saved').waitFor();
+    // Someone new can do nothing but set it up.
+    const { link } = await send('/invites', { role: 'member' });
+    const noor = await person();
+    await noor.goto(link);
+    await noor.getByLabel('Your name').fill('Noor Haddad');
+    await noor.getByLabel('Email').fill('noor@example.com');
+    await noor.getByLabel('Password').fill('correct horse battery');
+    await noor.getByRole('button', { name: 'Join' }).click();
+    await noor.getByRole('heading', { name: 'One more step' }).waitFor();
+    await shot(noor, 'must-two-step');
+    assert.equal(await noor.locator('.side').count(), 0);
+    await setUp(noor, 'Set it up');
+    await noor.getByRole('heading', { name: /Everything Northwind/ }).waitFor();
+    // She leaves, and asks to be forgotten.
+    await olga.goto(`${base}/settings/people`);
+    const row = olga.locator('.row', { hasText: 'Noor Haddad' });
+    await row.getByRole('button', { name: 'More for Noor Haddad' }).click();
+    await shot(olga, 'person-menu');
+    await olga.getByRole('menuitem', { name: 'Remove' }).click();
+    await olga.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await noor.getByRole('heading', { name: /Sign in to/ }).waitFor();
+    await row.getByRole('button', { name: 'More for Noor Haddad' }).click();
+    await olga.getByRole('menuitem', { name: 'Forget this person' }).click();
+    await olga.getByRole('dialog').getByRole('button', { name: 'Forget this person' }).click();
+    await row.waitFor({ state: 'detached' });
+    await noor.close();
+    await olga.goto(`${base}/settings/signin`);
+    await olga.getByRole('button', { name: 'Switch on', exact: true }).click();
+    await olga.getByText('Copy this key now.').waitFor();
+    await shot(olga, 'automatic-accounts');
+    await olga.getByLabel(/^Everyone needs two-step sign-in/).uncheck();
+    await olga.getByRole('button', { name: 'Save' }).first().click();
+    await olga.getByText('Saved').waitFor();
+  });
   await step('runs the examples in the docs', async () => {
     const code = (file, lang) => [...readFileSync(`docs/${file}.md`, 'utf8').replaceAll('\r\n', '\n').matchAll(new RegExp('^```' + lang + '\\n([\\s\\S]*?)^```', 'gm'))].map((m) => m[1]);
     // A plugin with a block, and one with an action

@@ -5,7 +5,8 @@ import { extname, join, normalize, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompressSync, constants, gzip, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { Access, type Actor, Fail, People, SESSION_DAYS, checkPassword, goodEmail, goodPassword, goodText, hashPassword, log, notFound, secret, sha } from './core.ts';
+import { GONE, dataAbout, erase, handOver, keepGroups, leftSpaces, readdress } from './accounts.ts';
+import { Access, type Actor, Fail, People, type Rules, checkPassword, goodEmail, goodPassword, goodText, hashPassword, log, notFound, secret, sha } from './core.ts';
 import { type Db, newId } from './db.ts';
 import { join as joinPath } from 'node:path';
 import { type AskSettings, NO_ASK, ask } from './ask.ts';
@@ -16,6 +17,7 @@ import { Mcp } from './mcp.ts';
 import { Events } from './events.ts';
 import { Pages, Ready } from './pages.ts';
 import { Readers } from './readers.ts';
+import { Scim } from './scim.ts';
 import { HOOK_EVENTS, Hooks, Mail, type MailSettings, NO_MAIL, mailNotices, message, slackCommand } from './outgoing.ts';
 import { Plugins } from './plugins.ts';
 import { type Directory, NO_DIRECTORY, type Provider, SignOn, askDirectory, checkSecondStep, newRecoveryCodes, newTotpSecret, totpCode, welcome } from './signin.ts';
@@ -40,6 +42,7 @@ interface Ctx { req: IncomingMessage; res: ServerResponse; url: URL; p: string[]
 type Handler = (c: Ctx) => unknown | Promise<unknown>;
 
 const DAY = 86_400_000;
+const KEY_PACE = 1200;
 const MAX_IMPORT = 4 * 1024 * 1024 * 1024;
 const COOKIE = 'wikeep';
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -52,12 +55,13 @@ export function createApp(db: Db, opts: Options) {
   const files = new Files(db, access);
   const readers = new Readers(pages, db, opts.reader);
   const mcp = new Mcp(db, access, pages, live, readers, opts.version);
+  const scim = new Scim(db, people, (id) => signOut(id), () => pages.emit({ type: 'spaces' }));
   const signOn = new SignOn(db);
   const mail = new Mail(db);
   const plugins = new Plugins(db, opts.pluginDir ?? joinPath(opts.publicDir, '..', 'plugins'));
-  /** The address used in emails and chat messages. Set by an admin, never taken from a visitor's request. */
-  /** The address in an admin's own browser is a good guess for links in emails and chat messages. They can change it in Settings. */
-  const noteAddress = (c: Ctx) => { if (c.req.headers.origin && !opts.publicUrl && !db.setting('base')) db.setSetting('base', new URL(c.base).origin); };
+  /** The address used in emails and chat messages. Only the owner can set it, because links for a new password start with it.
+   *  The address in the owner's own browser is a good first guess. They can change it in Settings. */
+  const noteAddress = (c: Ctx) => { if (c.req.headers.origin && !opts.publicUrl && !db.setting('base') && (!c.actor || c.actor.user.role === 'owner')) db.setSetting('base', new URL(c.base).origin); };
   const home = () => (opts.publicUrl ?? db.setting('base') ?? 'http://localhost:4600').replace(/\/+$/, '');
   const hooks = new Hooks(db, home);
   pages.happened = (...a) => hooks.happened(...a);
@@ -126,6 +130,14 @@ export function createApp(db: Db, opts: Options) {
     if (++t.n > max) throw new Fail(429, 'Too many tries. Wait 15 minutes, then try again.');
   };
 
+  /** A script gone wild should not slow the wiki down for people. */
+  const pace = (res: ServerResponse, key: string) => {
+    const now = Date.now();
+    const t = tries.get(`pace:${key}`);
+    if (!t || t.until < now) { tries.set(`pace:${key}`, { n: 1, until: now + 60_000 }); return; }
+    if (++t.n > KEY_PACE) { res.setHeader('retry-after', Math.ceil((t.until - now) / 1000)); throw new Fail(429, `This key is asking too often. The limit is ${KEY_PACE} requests a minute.`); }
+  };
+
   // ---------- request helpers ----------
   const read = (req: IncomingMessage, max: number) => new Promise<Buffer>((done, fail) => {
     if (Number(req.headers['content-length'] ?? 0) > max) return fail(new Fail(413, `That is too large. The limit is ${Math.floor(max / 1048576)} MB.`));
@@ -155,13 +167,23 @@ export function createApp(db: Db, opts: Options) {
   };
   const identify = (req: IncomingMessage): Actor | null => {
     const key = /^Bearer (wk_\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
-    if (key) { const t = people.fromKey(key); return t ? { user: t.user, via: 'api', scope: t.scope } : null; }
+    if (key) { const t = people.fromKey(key); return t ? { user: t.user, via: 'api', scope: t.scope, key: t.id } : null; }
     const session = cookies(req)[COOKIE];
-    const user = session && people.fromSession(session);
-    return user ? { user, via: 'web', scope: 'full' } : null;
+    const s = session && people.fromSession(session, ipOf(req));
+    return s ? { user: s.user, via: 'web', scope: 'full', session: s.hash, way: s.way, ...(s.renewed ? { renew: session } : {}) } : null;
   };
+  /** Someone who signed in with only a password, here or from the company directory, on a wiki that asks everyone for a second step. They can set that up and nothing else. */
+  const mustTwoStep = (a: Actor) => a.via === 'web' && (a.way === 'password' || a.way === 'directory') && people.rules.twoStep && !db.get<{ totp: string | null }>('SELECT totp FROM users WHERE id = ?', a.user.id)?.totp;
+  const isAdmin = (a: Actor) => a.user.role === 'owner' || a.user.role === 'admin';
+  const mayMakeSpaces = (a: Actor) => a.user.role !== 'guest' && (people.rules.spaces === 'everyone' || isAdmin(a));
   const full = (a: Actor) => { if (a.scope !== 'full') throw new Fail(403, 'Access keys cannot do that. Sign in instead.'); };
-  const signIn = (c: Ctx, userId: string) => setCookie(c, COOKIE, people.startSession(userId), SESSION_DAYS);
+  const signIn = (c: Ctx, userId: string, way = 'password') => setCookie(c, COOKIE, people.startSession(userId, { ip: c.ip, agent: String(c.req.headers['user-agent'] ?? ''), way }), people.rules.signOutDays);
+  /** Signs someone out everywhere, or only where they used one particular sign-in. */
+  const signOut = (userId: string, hash?: string) => {
+    if (hash) db.run('DELETE FROM sessions WHERE hash = ? AND user_id = ?', hash, userId); else db.run('DELETE FROM sessions WHERE user_id = ?', userId);
+    live.dropUser(userId, hash);
+    events.drop(userId, hash);
+  };
   const flag = (v: unknown) => v === true;
   const owner = (a: Actor) => { full(a); if (a.user.role !== 'owner') throw new Fail(403, 'Only the owner can do that.'); };
   const directory = () => db.json<Directory>('directory', NO_DIRECTORY);
@@ -187,9 +209,11 @@ export function createApp(db: Db, opts: Options) {
     if (!a) return { team, signedOut: true, ...outsideWays(), ...look() };
     const levels = access.spaces(a.user);
     return {
-      team, version: opts.version, user: { ...a.user, disabled: undefined, ...mine(a.user.id) }, base: baseUrl(c.req), maxUpload, ...look(), canAsk: !!db.json('ask', NO_ASK).model, canMail: mail.on,
+      team, version: opts.version, user: { ...a.user, disabled: undefined, ...mine(a.user.id), byPassword: a.way === 'password' || a.way === 'directory' }, base: baseUrl(c.req), maxUpload, ...look(), canAsk: !!db.json('ask', NO_ASK).model, canMail: mail.on,
       spaces: db.all<any>('SELECT id, name, icon, about, private, team_role FROM spaces ORDER BY position, name').filter((s) => levels.has(s.id)).map((s) => ({ id: s.id, name: s.name, icon: s.icon, about: s.about, private: !!s.private, teamRole: s.team_role, level: levels.get(s.id) })),
       unread: db.get<{ c: number }>('SELECT count(*) c FROM notices WHERE user_id = ? AND read = 0', a.user.id)!.c,
+      ...(mustTwoStep(a) ? { mustTwoStep: true, spaces: [], unread: 0 } : {}),
+      rules: { publicLinks: people.rules.publicLinks, canMakeSpaces: mayMakeSpaces(a), exports: people.rules.exports },
     };
   });
 
@@ -231,11 +255,12 @@ export function createApp(db: Db, opts: Options) {
     // Check a password even when the account does not exist, so the reply takes the same time either way.
     const ok = await checkPassword(password, row && row.password !== 'none' ? row.password : 's1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=');
     let user = row && ok && !row.disabled ? people.byId(row.id) : undefined;
+    let way = 'password';
     const d = directory();
     if (!user && d.on) {
       let found = null;
       try { found = await askDirectory(d, name, password); } catch (e) { if (e instanceof Fail) throw e; console.error(`The company directory did not answer: ${(e as Error).message}`); throw new Fail(502, 'The company directory is not answering. Try again soon.'); }
-      if (found) user = welcome(db, people, found, { join: d.join, domains: [], name: 'the company directory' }, null, c.ip);
+      if (found) { user = welcome(db, people, found, { join: d.join, domains: [], name: 'the company directory' }, null, c.ip); way = 'directory'; if (found.groups) keepGroups(db, user.id, 'directory', found.groups); }
     }
     if (!user) { log(db, null, 'login.failed', name, c.ip); throw new Fail(401, d.on ? 'That name and password do not match.' : 'That email and password do not match.'); }
     if (ssoOnly() && user.role !== 'owner') throw new Fail(403, `Sign in with ${signOn.list()[0]!.name} instead.`);
@@ -246,7 +271,7 @@ export function createApp(db: Db, opts: Options) {
     }
     tries.delete(mine);
     log(db, { user }, 'login', '', c.ip);
-    signIn(c, user.id);
+    signIn(c, user.id, way);
     return { ok: true };
   });
 
@@ -275,9 +300,10 @@ export function createApp(db: Db, opts: Options) {
       const who = await signOn.finish(p, back(c, p.id), c.url.searchParams, memo);
       const here = identify(c.req);
       const user = welcome(db, people, who, p, here?.scope === 'full' ? here.user : null, c.ip);
+      if (who.groups) { keepGroups(db, user.id, p.id, who.groups); pages.emit({ type: 'spaces' }); }
       if (here) { c.res.writeHead(302, { location: '/settings' }).end(); return; }
       log(db, { user }, 'login', p.name, c.ip);
-      signIn(c, user.id);
+      signIn(c, user.id, p.name);
       c.res.writeHead(302, { location: '/' }).end();
     } catch (e) { problem(c, e); }
   });
@@ -292,7 +318,7 @@ export function createApp(db: Db, opts: Options) {
     if (u) {
       const token = secret();
       db.run('DELETE FROM resets WHERE user_id = ? OR expires_at < ?', u.id, Date.now());
-      db.run('INSERT INTO resets VALUES (?, ?, ?)', sha(token), u.id, Date.now() + 3_600_000);
+      db.run('INSERT INTO resets (hash, user_id, expires_at) VALUES (?, ?, ?)', sha(token), u.id, Date.now() + 3_600_000);
       // Not awaited, so the reply takes the same time whether or not the account exists.
       void mail.send(u.email, 'Set a new password', [`Hello ${u.name},`, `Someone asked to set a new password for your account on ${db.setting('team')}.`, 'If it was not you, ignore this email. Nothing has changed.'], { text: 'Set a new password', url: `${home()}/reset/${token}` }, 'This link works once, for one hour.').catch((e) => console.error(`Could not send a password email: ${e.message}`));
     }
@@ -300,21 +326,55 @@ export function createApp(db: Db, opts: Options) {
   });
   anyone('POST', '/api/reset/:token', async (c) => {
     limit(`reset:${c.ip}`, 20);
-    const r = db.get<any>('SELECT user_id FROM resets WHERE hash = ? AND expires_at > ?', sha(c.p[0]!), Date.now());
+    const r = db.get<any>('SELECT user_id FROM resets WHERE hash = ? AND expires_at > ? AND email IS NULL', sha(c.p[0]!), Date.now());
     if (!r) throw new Fail(404, 'This link has expired or was already used. Ask for a new one.');
     const hash = await hashPassword(goodPassword((await json(c)).password));
     if (!db.run('DELETE FROM resets WHERE hash = ?', sha(c.p[0]!)).changes) throw new Fail(404, 'This link has expired or was already used. Ask for a new one.');
     db.run('UPDATE users SET password = ? WHERE id = ?', hash, r.user_id);
-    db.run('DELETE FROM sessions WHERE user_id = ?', r.user_id);
-    live.dropUser(r.user_id);
+    signOut(r.user_id);
     log(db, { user: { id: r.user_id } }, 'password.changed', 'by email', c.ip);
     return { ok: true };
   });
 
+  // moving an account to another address, which has to answer first
+  on('POST', '/api/me/email', async (c) => {
+    full(c.actor);
+    const b = await json(c);
+    const me = c.actor.user;
+    const email = goodEmail(b.email);
+    if (!mail.on && !isAdmin(c.actor)) throw new Fail(400, 'Ask an admin to change your address.');
+    await prove(c.actor, b.password);
+    if (!mail.on) { readdress(db, me, email, c.actor, c.ip); return { moved: true }; }
+    limit(`email:${me.id}`, 5, 3_600_000);
+    const taken = !!db.get('SELECT 1 FROM users WHERE email = ? AND id <> ?', email, me.id);
+    // Guests do not see who else is here, so they do not learn it this way either.
+    if (taken && me.role !== 'guest') throw new Fail(409, 'Someone here already uses that address.');
+    if (taken) return { moved: false };
+    const token = secret();
+    db.run('DELETE FROM resets WHERE (user_id = ? AND email IS NOT NULL) OR expires_at < ?', me.id, Date.now());
+    db.run('INSERT INTO resets (hash, user_id, expires_at, email) VALUES (?, ?, ?, ?)', sha(token), me.id, Date.now() + 24 * 3_600_000, email);
+    await mail.send(email, 'Confirm your address', [`Hello ${me.name},`, `Open the link to use this address for your account on ${db.setting('team')}.`, 'If it was not you, ignore this email. Nothing has changed.'], { text: 'Use this address', url: `${home()}/address/${token}` }, 'This link works once, for one day.')
+      .catch((e) => { throw new Fail(502, `The email was not sent: ${String(e.message).slice(0, 200)}`); });
+    return { moved: false };
+  });
+  anyone('POST', '/api/address/:token', (c) => {
+    limit(`reset:${c.ip}`, 20);
+    const r = db.get<any>('SELECT user_id, email FROM resets WHERE hash = ? AND expires_at > ? AND email IS NOT NULL', sha(c.p[0]!), Date.now());
+    const them = r && people.byId(r.user_id);
+    if (!them || them.disabled) throw new Fail(404, 'This link has expired or was already used. Ask for a new one.');
+    readdress(db, them, r.email, { user: them }, c.ip);
+    // The old address hears about it, in case it was somebody else.
+    if (mail.on) void mail.send(them.email, 'Your address was changed', [`Hello ${them.name},`, `Your account on ${db.setting('team')} now uses ${r.email}.`, 'If it was not you, tell an admin right away.']).catch((e) => console.error(`Could not email ${them.email}: ${e.message}`));
+    pages.emit({ type: 'spaces' });
+    return { email: r.email };
+  });
+
   anyone('POST', '/api/logout', (c) => {
-    const t = cookies(c.req)[COOKIE];
-    if (t) db.run('DELETE FROM sessions WHERE hash = ?', sha(t));
+    const a = identify(c.req);
+    if (a?.session) signOut(a.user.id, a.session);
     setCookie(c, COOKIE, '', 0);
+    // Whoever uses this browser next should find nothing of what was open.
+    c.res.setHeader('clear-site-data', '"cache"');
     return { ok: true };
   });
 
@@ -353,8 +413,7 @@ export function createApp(db: Db, opts: Options) {
       limit(`password:${me.id}`, 10);
       if (!(await checkPassword(String(b.current ?? ''), db.get<any>('SELECT password FROM users WHERE id = ?', me.id)!.password))) throw new Fail(403, 'Your current password is not right.');
       db.run('UPDATE users SET password = ? WHERE id = ?', await hashPassword(goodPassword(b.password)), me.id);
-      db.run('DELETE FROM sessions WHERE user_id = ?', me.id);
-      live.dropUser(me.id);
+      signOut(me.id);
       log(db, c.actor, 'password.changed', '', c.ip);
       signIn(c, me.id);
     }
@@ -398,14 +457,37 @@ export function createApp(db: Db, opts: Options) {
     return { ok: true };
   });
 
+  // where someone is signed in
+  on('GET', '/api/me/sessions', (c) => { full(c.actor); return people.sessions(c.actor.user.id).map(({ hash, ...s }) => ({ id: s.id, made: s.made_at, seen: s.seen_at, ip: s.ip, agent: s.agent, way: s.way, here: hash === c.actor.session })); });
+  on('DELETE', '/api/me/sessions/:id', (c) => {
+    full(c.actor);
+    const s = people.sessions(c.actor.user.id).find((x) => x.id === c.p[0]);
+    if (!s) throw notFound('That device');
+    signOut(c.actor.user.id, s.hash);
+    log(db, c.actor, 'device.out', '', c.ip);
+    return { ok: true };
+  });
+  on('DELETE', '/api/me/sessions', (c) => {
+    full(c.actor);
+    for (const s of people.sessions(c.actor.user.id)) if (s.hash !== c.actor.session) signOut(c.actor.user.id, s.hash);
+    log(db, c.actor, 'device.out', 'all others', c.ip);
+    return { ok: true };
+  });
+  // Only for the person it is about. It names pages in private spaces, which admins must not see.
+  on('GET', '/api/me/data', (c) => {
+    full(c.actor);
+    c.res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="my-wikeep-data.json"' }).end(JSON.stringify(dataAbout(db, c.actor.user.id), null, 2));
+  });
+
   // people
   on('GET', '/api/people/:id', (c) => pages.person(c.actor, c.p[0]!));
   on('GET', '/api/people', (c) => {
     const everyone = c.actor.user.role !== 'guest';
-    const admin = c.actor.user.role === 'owner' || c.actor.user.role === 'admin';
-    return db.all<any>('SELECT id, name, email, color, role, disabled FROM users ORDER BY name COLLATE NOCASE').filter((u) => admin || !u.disabled)
+    const admin = isAdmin(c.actor);
+    const linked = new Set(admin ? db.all<{ user_id: string }>('SELECT user_id FROM identities').map((i) => i.user_id) : []);
+    return db.all<any>('SELECT id, name, email, color, role, disabled, outside, totp, password FROM users WHERE erased = 0 ORDER BY name COLLATE NOCASE').filter((u) => admin || !u.disabled)
       .filter((u) => everyone || pages.maySee(c.actor, u.id))
-      .map((u) => ({ id: u.id, name: u.name, color: u.color, role: u.role, ...(everyone ? { email: u.email } : {}), ...(admin ? { disabled: !!u.disabled } : {}) }));
+      .map((u) => ({ id: u.id, name: u.name, color: u.color, role: u.role, ...(everyone ? { email: u.email } : {}), ...(admin ? { disabled: !!u.disabled, twoStep: !!u.totp, passwordOnly: !u.totp && (u.password !== 'none' || !linked.has(u.id)) } : {}) }));
   });
   on('PATCH', '/api/people/:id', async (c) => {
     access.admin(c.actor);
@@ -423,9 +505,42 @@ export function createApp(db: Db, opts: Options) {
     if (b.disabled !== undefined) {
       if (them.role === 'admin' && c.actor.user.role !== 'owner') throw new Fail(403, 'Only the owner can add or remove admins.');
       db.run('UPDATE users SET disabled = ? WHERE id = ?', flag(b.disabled) ? 1 : 0, them.id);
-      if (flag(b.disabled)) { db.run('DELETE FROM sessions WHERE user_id = ?', them.id); live.dropUser(them.id); }
+      if (flag(b.disabled)) signOut(them.id);
       log(db, c.actor, flag(b.disabled) ? 'person.removed' : 'person.returned', them.email, c.ip);
     }
+    if (b.email !== undefined) {
+      if (them.role === 'admin' && c.actor.user.role !== 'owner') throw new Fail(403, 'Only the owner can add or remove admins.');
+      // Where email works, a link for a new password would go to the address an admin types here, and open what is private to that person.
+      if (mail.on) throw new Fail(400, 'They can change it themselves, in Settings.');
+      readdress(db, them, goodEmail(b.email), c.actor, c.ip);
+    }
+    pages.emit({ type: 'spaces' });
+    return { ok: true };
+  });
+  on('POST', '/api/people/:id/signout', (c) => {
+    access.admin(c.actor);
+    const them = people.byId(c.p[0]!);
+    if (!them) throw notFound('That person');
+    if (them.role === 'owner' && c.actor.user.role !== 'owner') throw new Fail(403, 'The owner cannot be changed.');
+    signOut(them.id);
+    log(db, c.actor, 'person.out', them.email, c.ip);
+    return { ok: true };
+  });
+  on('POST', '/api/people/:id/owner', async (c) => {
+    owner(c.actor);
+    const them = people.byId(c.p[0]!);
+    if (!them) throw notFound('That person');
+    await prove(c.actor, (await json(c)).password);
+    handOver(db, c.actor.user, them, c.ip);
+    pages.emit({ type: 'spaces' });
+    return { ok: true };
+  });
+  on('DELETE', '/api/people/:id', (c) => {
+    access.admin(c.actor);
+    const them = people.byId(c.p[0]!);
+    if (!them || them.name === GONE) throw notFound('That person');
+    if (them.role === 'admin' && c.actor.user.role !== 'owner') throw new Fail(403, 'Only the owner can add or remove admins.');
+    erase(db, them, c.actor.user, c.ip);
     pages.emit({ type: 'spaces' });
     return { ok: true };
   });
@@ -449,22 +564,23 @@ export function createApp(db: Db, opts: Options) {
   // groups
   on('GET', '/api/groups', (c) => {
     if (c.actor.user.role === 'guest') return [];
-    return db.all<any>('SELECT id, name FROM groups ORDER BY name').map((g) => ({ ...g, people: db.all<any>('SELECT u.id, u.name, u.color FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND u.disabled = 0 ORDER BY u.name COLLATE NOCASE', g.id) }));
+    return db.all<any>('SELECT id, name, outside FROM groups ORDER BY name').map((g) => ({ ...g, people: db.all<any>('SELECT u.id, u.name, u.color FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id = ? AND u.disabled = 0 ORDER BY u.name COLLATE NOCASE', g.id) }));
   });
   on('POST', '/api/groups', async (c) => {
     access.admin(c.actor);
     const name = goodText((await json(c)).name, 'Name', 60);
     if (db.get('SELECT 1 FROM groups WHERE name = ?', name)) throw new Fail(409, 'There is already a group with that name.');
     const id = newId(8);
-    db.run('INSERT INTO groups VALUES (?, ?, ?)', id, name, Date.now());
+    db.run('INSERT INTO groups (id, name, created_at) VALUES (?, ?, ?)', id, name, Date.now());
     log(db, c.actor, 'group.created', name, c.ip);
     return { id };
   });
-  const group = (id: string) => { const g = db.get<any>('SELECT id, name FROM groups WHERE id = ?', id); if (!g) throw notFound('That group'); return g; };
+  const group = (id: string) => { const g = db.get<any>('SELECT id, name, outside FROM groups WHERE id = ?', id); if (!g) throw notFound('That group'); return g; };
   on('DELETE', '/api/groups/:id', (c) => { access.admin(c.actor); const g = group(c.p[0]!); db.run('DELETE FROM groups WHERE id = ?', g.id); log(db, c.actor, 'group.deleted', g.name, c.ip); pages.emit({ type: 'spaces' }); return { ok: true }; });
   on('PUT', '/api/groups/:id/people/:user', async (c) => {
     access.admin(c.actor);
     const g = group(c.p[0]!);
+    if (g.outside) throw new Fail(400, 'This group is kept up to date by your company. Change it there.');
     const them = people.byId(c.p[1]!);
     if (!them) throw notFound('That person');
     // A group can open private spaces, so its members may only be changed by someone who could already open them.
@@ -493,6 +609,7 @@ export function createApp(db: Db, opts: Options) {
   on('POST', '/api/spaces', async (c) => {
     full(c.actor);
     if (c.actor.user.role === 'guest') throw new Fail(403, 'Guests cannot create spaces.');
+    if (!mayMakeSpaces(c.actor)) throw new Fail(403, 'Only admins can create spaces here.');
     const b = await json(c);
     const id = newId(8);
     db.tx(() => {
@@ -503,6 +620,16 @@ export function createApp(db: Db, opts: Options) {
     log(db, c.actor, 'space.created', b.name, c.ip);
     pages.emit({ type: 'spaces' });
     return { id };
+  });
+  on('GET', '/api/spaces/left', (c) => { owner(c.actor); return leftSpaces(db); });
+  on('POST', '/api/spaces/:id/adopt', (c) => {
+    owner(c.actor);
+    const s = leftSpaces(db).find((x) => x.id === c.p[0]);
+    if (!s) throw notFound('That space');
+    db.run("INSERT INTO space_members VALUES (?, ?, 'manage') ON CONFLICT DO UPDATE SET role = 'manage'", s.id, c.actor.user.id);
+    log(db, c.actor, 'space.adopted', s.name, c.ip);
+    pages.emit({ type: 'spaces' });
+    return { ok: true };
   });
   on('PATCH', '/api/spaces/:id', async (c) => {
     const id = c.p[0]!;
@@ -583,7 +710,7 @@ export function createApp(db: Db, opts: Options) {
   on('GET', '/api/spaces/:id/tree', (c) => pages.treeAnswer(c.actor, c.p[0]!));
   on('GET', '/api/spaces/:id/trash', (c) => pages.trashed(c.actor, c.p[0]!));
   on('GET', '/api/spaces/:id/export', async (c) => {
-    access.needSpace(c.actor, c.p[0]!, 1);
+    if (access.needSpace(c.actor, c.p[0]!, 1) < 3 && people.rules.exports === 'managers') throw new Fail(403, 'Only people who manage this space can export it.');
     const name = db.get<any>('SELECT name FROM spaces WHERE id = ?', c.p[0]!)!.name;
     log(db, c.actor, 'space.exported', name, c.ip);
     c.res.writeHead(200, { 'content-type': 'application/zip', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="export.zip"; filename*=UTF-8''${encodeURIComponent(name)}.zip` });
@@ -699,17 +826,19 @@ export function createApp(db: Db, opts: Options) {
     access.admin(c.actor);
     const isOwner = c.actor.user.role === 'owner';
     return {
-      base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), copies: { ...copies.settings, have: copies.list(), where: copies.where, busy: !!copies.busy, trouble: copies.trouble },
-      ...(isOwner ? { sso: signOn.list().map((p) => hidden(p, 'clientSecret')), ssoOnly: ssoOnly(), directory: hidden(directory(), 'bindPassword'), ask: hidden(db.json('ask', NO_ASK), 'key'), slack: !!db.setting('slackSecret'), css: db.setting('css') ?? '', plugins: plugins.list() } : {}),
+      copies: { ...copies.settings, have: copies.list(), where: copies.where, busy: !!copies.busy, trouble: copies.trouble },
+      ...(isOwner ? { base: home(), baseFixed: !!opts.publicUrl, mail: hidden(mail.settings, 'password'), sso: signOn.list().map((p) => hidden(p, 'clientSecret')), ssoOnly: ssoOnly(), directory: hidden(directory(), 'bindPassword'), ask: hidden(db.json('ask', NO_ASK), 'key'), slack: !!db.setting('slackSecret'), css: db.setting('css') ?? '', plugins: plugins.list(), rules: people.rules, scim: { on: scim.on, address: `${home()}/scim/v2` } } : {}),
       counts: db.get('SELECT (SELECT count(*) FROM pages WHERE trashed_at IS NULL) pages, (SELECT count(*) FROM users WHERE disabled = 0) people, (SELECT count(*) FROM files) files, (SELECT coalesce(sum(size), 0) FROM files) bytes, (SELECT count(*) FROM revisions) versions, (SELECT count(DISTINCT user_id) FROM visits WHERE at > ?) active', Date.now() - 30 * DAY),
     };
   });
   const text = (v: unknown, max = 500) => String(v ?? '').trim().slice(0, max);
   on('PUT', '/api/admin/:part', async (c) => {
     const part = c.p[0]!;
-    if (part === 'mail' || part === 'base' || part === 'copies') access.admin(c.actor); else owner(c.actor);
+    // Links for a new password go out through the mail server and start with the address, so whoever sets those could open any account.
+    if (part === 'copies' || part === 'copynow') access.admin(c.actor); else owner(c.actor);
     noteAddress(c);
     const b = await json(c);
+    let made = '';
     const address = (v: unknown, local = true) => { const t = text(v); let u: URL; try { u = new URL(t); } catch { throw new Fail(400, 'That address does not look right.'); } if (!/^https?:$/.test(u.protocol) || (!local && u.protocol !== 'https:' && !/^(localhost|127\.|\[::1\])/.test(u.hostname))) throw new Fail(400, 'That address must start with https://'); return t.replace(/\/+$/, ''); };
     if (part === 'base') db.setSetting('base', new URL(address(b.base)).origin);
     else if (part === 'mail') {
@@ -725,7 +854,21 @@ export function createApp(db: Db, opts: Options) {
       if (!Number.isInteger(keep) || keep < 1 || keep > 365) throw new Fail(400, 'Keep between 1 and 365 copies.');
       db.setSetting('copies', JSON.stringify({ daily: flag(b.daily), keep }));
     } else if (part === 'copynow') await copies.make().catch((e) => { throw new Fail(500, `The copy failed: ${(e as Error).message}`); });
-    else if (part === 'sso') {
+    else if (part === 'rules') {
+      const old = people.rules;
+      const days = Number(b.signOutDays ?? old.signOutDays);
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new Fail(400, 'Choose between 1 and 365 days.');
+      const next: Rules = {
+        twoStep: b.twoStep === undefined ? old.twoStep : flag(b.twoStep), signOutDays: days, publicLinks: b.publicLinks === undefined ? old.publicLinks : flag(b.publicLinks),
+        spaces: b.spaces === undefined ? old.spaces : b.spaces === 'admins' ? 'admins' : 'everyone', exports: b.exports === undefined ? old.exports : b.exports === 'managers' ? 'managers' : 'readers',
+      };
+      // Nobody should lock themselves out of their own settings.
+      if (next.twoStep && !old.twoStep && c.actor.way === 'password' && !mine(c.actor.user.id).twoStep) throw new Fail(400, 'Turn on two-step sign-in for yourself first.');
+      db.setSetting('rules', JSON.stringify(next));
+      pages.emit({ type: 'spaces' });
+    } else if (part === 'scim') {
+      if (flag(b.on)) { made = secret('wks_'); db.setSetting('scimKey', sha(made)); } else db.run("DELETE FROM settings WHERE key = 'scimKey'");
+    } else if (part === 'sso') {
       const old = signOn.list();
       const list: Provider[] = (Array.isArray(b.list) ? b.list : []).slice(0, 10).map((p: any) => {
         const was = old.find((x) => x.id === p.id);
@@ -733,16 +876,16 @@ export function createApp(db: Db, opts: Options) {
         const issuer = kind === 'github' ? '' : address(p.issuer, false);
         const clientSecret = p.clientSecret ? String(p.clientSecret).trim() : was && was.issuer === issuer && was.kind === kind ? was.clientSecret : '';
         if (!text(p.clientId) || !clientSecret) throw new Fail(400, 'The client ID and secret are both needed.');
-        return { id: was?.id ?? newId(6), name: goodText(p.name, 'Name', 40), kind, issuer, clientId: text(p.clientId), clientSecret, join: flag(p.join), trustEmail: flag(p.trustEmail), domains: (Array.isArray(p.domains) ? p.domains : []).map((d: any) => text(d, 100).replace(/^@/, '').toLowerCase()).filter(Boolean) } as Provider;
+        return { id: was?.id ?? newId(6), name: goodText(p.name, 'Name', 40), kind, issuer, clientId: text(p.clientId), clientSecret, join: flag(p.join), trustEmail: flag(p.trustEmail), groups: kind === 'oidc' ? text(p.groups, 60) : '', domains: (Array.isArray(p.domains) ? p.domains : []).map((d: any) => text(d, 100).replace(/^@/, '').toLowerCase()).filter(Boolean) } as Provider;
       });
       for (const p of list) if (p.kind === 'oidc') await signOn.discover(p.issuer).catch(() => { throw new Fail(400, `Could not find a sign-in provider at ${p.issuer}`); });
       db.setSetting('sso', JSON.stringify({ list }));
       db.setSetting('ssoOnly', flag(b.only) && list.length ? '1' : '0');
     } else if (part === 'directory') {
       const old = directory();
-      const next: Directory = { on: flag(b.on), url: text(b.url), bindDn: text(b.bindDn), bindPassword: b.bindPassword ? String(b.bindPassword) : text(b.url) === old.url ? old.bindPassword : '', base: text(b.base), loginAttr: text(b.loginAttr, 60) || 'uid', emailAttr: text(b.emailAttr, 60) || 'mail', nameAttr: text(b.nameAttr, 60) || 'cn', startTls: flag(b.startTls), join: flag(b.join) };
+      const next: Directory = { on: flag(b.on), url: text(b.url), bindDn: text(b.bindDn), bindPassword: b.bindPassword ? String(b.bindPassword) : text(b.url) === old.url ? old.bindPassword : '', base: text(b.base), loginAttr: text(b.loginAttr, 60) || 'uid', emailAttr: text(b.emailAttr, 60) || 'mail', nameAttr: text(b.nameAttr, 60) || 'cn', groupAttr: text(b.groupAttr, 60), startTls: flag(b.startTls), join: flag(b.join) };
       if (next.on && (!/^ldaps?:\/\/[^/]+$/.test(next.url) || !next.base)) throw new Fail(400, 'Give an address like ldaps://directory.example.com and the place to look for people.');
-      for (const a of [next.loginAttr, next.emailAttr, next.nameAttr]) if (!/^[\w-]+$/.test(a)) throw new Fail(400, 'Field names can only have letters, numbers and dashes.');
+      for (const a of [next.loginAttr, next.emailAttr, next.nameAttr, next.groupAttr || 'memberOf']) if (!/^[\w-]+$/.test(a)) throw new Fail(400, 'Field names can only have letters, numbers and dashes.');
       db.setSetting('directory', JSON.stringify(next));
     } else if (part === 'ask') {
       const old = db.json<AskSettings>('ask', NO_ASK);
@@ -752,7 +895,7 @@ export function createApp(db: Db, opts: Options) {
     } else if (part === 'slack') db.setSetting('slackSecret', text(b.secret, 200));
     else if (part === 'css') { if (String(b.css ?? '').length > 100_000) throw new Fail(413, 'That is too long.'); db.setSetting('css', String(b.css ?? '')); pages.emit({ type: 'spaces' }); } else throw notFound('That setting');
     if (!['mailtest', 'copynow'].includes(part)) log(db, c.actor, 'settings.changed', part, c.ip);
-    return { ok: true };
+    return made ? { ok: true, key: made } : { ok: true };
   });
   on('POST', '/api/plugins', async (c) => { owner(c.actor); const id = plugins.add(await read(c.req, 25 * 1024 * 1024)); log(db, c.actor, 'plugin.added', id, c.ip); return { id }; });
   on('PATCH', '/api/plugins/:id', async (c) => { owner(c.actor); const yes = flag((await json(c)).on); plugins.set(c.p[0]!, yes); log(db, c.actor, yes ? 'plugin.on' : 'plugin.off', c.p[0]!, c.ip); return { ok: true }; });
@@ -789,6 +932,7 @@ export function createApp(db: Db, opts: Options) {
   });
   on('POST', '/api/pages/:id/shares', async (c) => {
     full(c.actor);
+    if (!people.rules.publicLinks) throw new Fail(403, 'Public links are switched off for this wiki.');
     const page = access.page(c.actor, c.p[0]!, 2);
     const b = await json(c);
     const days = b.days ? Number(b.days) : null;
@@ -813,7 +957,7 @@ export function createApp(db: Db, opts: Options) {
   const shareProof = (s: any) => createHmac('sha256', signingKey).update(`share:${s.id}`).digest('base64url');
   const openShare = (req: IncomingMessage, id: string, checkLock = true) => {
     const s = db.get<any>('SELECT s.*, p.space_id, p.guard FROM shares s JOIN pages p ON p.id = s.page_id WHERE s.id = ? AND (s.expires_at IS NULL OR s.expires_at > ?) AND p.trashed_at IS NULL', id, Date.now());
-    if (!s) throw new Fail(404, 'This link has expired or was turned off.');
+    if (!s || !people.rules.publicLinks) throw new Fail(404, 'This link has expired or was turned off.');
     if (checkLock && s.password) {
       const given = Buffer.from(cookies(req)[`wk_share_${id}`] ?? '');
       const want = Buffer.from(shareProof(s));
@@ -874,6 +1018,20 @@ export function createApp(db: Db, opts: Options) {
     const out = await mcp.handle({ ...a, via: 'ai' }, c.req.headers, msg, c.base);
     if (out.body) c.res.writeHead(out.status, { 'content-type': 'application/json' }).end(JSON.stringify(out.body)); else c.res.writeHead(out.status).end();
   });
+  for (const m of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) anyone(m, '/scim/v2/.*', async (c) => {
+    c.res.setHeader('content-type', 'application/scim+json');
+    const say = (status: number, body?: object) => { c.res.writeHead(status, { 'cache-control': 'no-store' }).end(body ? JSON.stringify(body) : undefined); };
+    const refuse = (status: number, detail: string) => say(status, { schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: String(status), detail });
+    if (!scim.allowed(c.req.headers.authorization)) { limit(`scim:${c.ip}`, 100); c.res.setHeader('www-authenticate', 'Bearer'); return refuse(401, 'The key is missing or wrong.'); }
+    let body: any = {};
+    const raw = await read(c.req, 8 * 1024 * 1024);
+    if (raw.length) try { body = JSON.parse(raw.toString('utf8')); } catch { return refuse(400, 'That is not valid JSON.'); }
+    if (!body || typeof body !== 'object') return refuse(400, 'Send a JSON object.');
+    const a = scim.handle(m, c.url.pathname.slice('/scim/v2'.length), c.url.searchParams, body, home());
+    if (a.location) c.res.setHeader('location', a.location);
+    say(a.status, a.body);
+  });
+  anyone('GET', '/robots.txt', (c) => { c.res.writeHead(200, { 'content-type': 'text/plain' }).end('User-agent: *\nDisallow: /\n'); });
   for (const m of ['GET', 'DELETE']) anyone(m, '/mcp', (c) => { c.res.writeHead(405, { allow: 'POST' }).end(); });
 
   // ---------- the app's own files ----------
@@ -921,6 +1079,10 @@ export function createApp(db: Db, opts: Options) {
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'same-origin');
     res.setHeader('content-security-policy', CSP);
+    res.setHeader('cross-origin-opener-policy', 'same-origin');
+    res.setHeader('cross-origin-resource-policy', 'same-origin');
+    res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    res.setHeader('x-robots-tag', 'noindex, nofollow');
     if (isHttps(req)) res.setHeader('strict-transport-security', 'max-age=31536000');
     let url: URL;
     try { url = new URL(req.url ?? '/', 'http://x'); } catch { res.writeHead(400).end(); return; }
@@ -935,6 +1097,9 @@ export function createApp(db: Db, opts: Options) {
         if (!m) continue;
         const actor = r.open ? null : identify(req);
         if (!r.open && !actor) throw new Fail(401, 'Sign in to continue.');
+        if (actor && mustTwoStep(actor) && !/^\/api\/me\/two-step(\/start)?$/.test(url.pathname)) throw new Fail(403, 'Set up two-step sign-in first.');
+        if (actor?.key) pace(res, actor.key);
+        if (actor?.renew) res.appendHeader('set-cookie', `${COOKIE}=${actor.renew}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${people.rules.signOutDays * 86400}${isHttps(req) ? '; Secure' : ''}`);
         if (actor?.scope === 'read' && method !== 'GET' && method !== 'HEAD') throw new Fail(403, 'This access key can only read.');
         const out = await r.run({ req, res, url, p: m.slice(1), actor: actor!, ip: ipOf(req), base: baseUrl(req) });
         if (!res.headersSent && !res.writableEnded) {
@@ -967,7 +1132,7 @@ export function createApp(db: Db, opts: Options) {
     if (!req.headers.origin || !sameSite(req)) return refuse('403 Forbidden');
     db.look();
     const actor = identify(req);
-    if (!actor || actor.scope !== 'full') return refuse('401 Unauthorized');
+    if (!actor || actor.scope !== 'full' || mustTwoStep(actor)) return refuse('401 Unauthorized');
     try { access.page(actor, id); } catch { return refuse('404 Not Found'); }
     sockets.handleUpgrade(req, socket, head, (ws) => { try { live.join(ws, actor, id); } catch { ws.close(1011); } });
   });

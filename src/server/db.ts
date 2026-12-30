@@ -199,6 +199,29 @@ export const MIGRATIONS = [
   -- People who typed at the same time as user_id, as a JSON list.
   ALTER TABLE revisions ADD COLUMN others TEXT NOT NULL DEFAULT '[]';
   `,
+  // Devices people are signed in on, and accounts that a company's own system looks after.
+  `
+  ALTER TABLE sessions ADD COLUMN id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE sessions ADD COLUMN made_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT '';
+  ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT '';
+  ALTER TABLE sessions ADD COLUMN way TEXT NOT NULL DEFAULT '';
+  UPDATE sessions SET id = lower(hex(randomblob(6))), made_at = expires_at - 2592000000, seen_at = expires_at - 2592000000;
+  ALTER TABLE users ADD COLUMN erased INTEGER NOT NULL DEFAULT 0;
+  -- Set when the link is for moving an account to this address, not for a new password.
+  ALTER TABLE resets ADD COLUMN email TEXT COLLATE NOCASE;
+  -- What a company's own system calls someone: its id for them, and the name they sign in with there.
+  ALTER TABLE users ADD COLUMN outside_id TEXT;
+  ALTER TABLE users ADD COLUMN outside_name TEXT COLLATE NOCASE;
+  CREATE INDEX users_outside_name ON users (outside_name) WHERE outside_name IS NOT NULL;
+  CREATE UNIQUE INDEX users_outside ON users (outside_id) WHERE outside_id IS NOT NULL;
+  -- outside: '' for a group made here, 'scim' or the id of a sign-in provider for one that is kept up to date from there.
+  ALTER TABLE groups ADD COLUMN outside TEXT NOT NULL DEFAULT '';
+  ALTER TABLE groups ADD COLUMN outside_id TEXT;
+  CREATE INDEX comments_user ON comments (user_id);
+  CREATE INDEX activity_user ON activity (user_id);
+  `,
 ];
 
 /** Which version of the data this program writes. */
