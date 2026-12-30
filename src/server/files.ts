@@ -155,7 +155,9 @@ export function importZip(db: Db, pages: Pages, files: Files, actor: Actor, spac
         if (typeof title === 'string' && title) doc.title = title;
         const icon = value('icon');
         if (typeof icon === 'string') doc.icon = icon.length <= 16 ? icon : '';
-        const tags = value('tags');
+        // Tags are on one line, or below it with a dash in front of each, which is how Obsidian writes them.
+        const listed = /^tags:[ \t]*\n((?:[ \t]*-(?:[ \t].*)?(?:\n|$))+)/m.exec(front[1]!)?.[1];
+        const tags = listed ? listed.split('\n').map((l) => l.replace(/^[ \t]*-/, '').trim()) : value('tags');
         doc.tags = (Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.replace(/^\[|\]$/g, '').split(/[,\s]+/) : []).map((t: unknown) => String(t).replace(/^['"#]+|['"]+$/g, '').slice(0, 40)).filter(Boolean).slice(0, 30);
       }
       const h1 = /^\s*# +(.+?)\s*#*\n+/.exec(`${text}\n`);
