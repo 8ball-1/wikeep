@@ -1,4 +1,4 @@
-import { Bell, BookOpen, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
+import { ArrowDown, ArrowUp, Bell, BookOpen, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type Node, type Space, KEY, ago, api, attempt, count, go, keep, loadMe, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { LockMark } from './limits.tsx';
@@ -49,6 +49,16 @@ export function movePage(p: { id: string; title: string }, spaceId: string) {
   };
   open(<Move />);
 }
+/** Moves a page one place up or down among the pages next to it, for people who cannot drag. */
+async function stepPage(n: Node, beside: Node[], by: -1 | 1, space: string) {
+  const at = beside.findIndex((x) => x.id === n.id);
+  const before = beside[by < 0 ? at - 1 : at + 2]?.id ?? null;
+  if ((await attempt(() => api(`/pages/${n.id}/move`, { body: { space, parent: n.parent, before } }))) === undefined) return;
+  await loadTree(space);
+  toast(t('“{0}” is now number {1} of {2}.', n.title, String(at + by + 1), String(beside.length)));
+  // Back to the button it came from, so the next step is close and the place in the list is not lost.
+  requestAnimationFrame(() => document.getElementById(`leaf-${n.id}`)?.querySelector<HTMLElement>('.leaf-tools button')?.focus());
+}
 export function trashPage(p: { id: string; title: string }) {
   void attempt(async () => {
     await api(`/pages/${p.id}`, { method: 'DELETE' });
@@ -61,9 +71,9 @@ type Kids = Map<string | null, Node[]>;
 function Branch({ nodes, parent, depth, space, canEdit, current }: { nodes: Kids; parent: string | null; depth: number; space: string; canEdit: boolean; current: string }) {
   const kids = nodes.get(parent);
   if (!kids) return null;
-  return <ul role="group">{kids.map((n) => <Leaf key={n.id} n={n} nodes={nodes} depth={depth} space={space} canEdit={canEdit} current={current} />)}</ul>;
+  return <ul role="group">{kids.map((n) => <Leaf key={n.id} n={n} beside={kids} nodes={nodes} depth={depth} space={space} canEdit={canEdit} current={current} />)}</ul>;
 }
-function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Kids; depth: number; space: string; canEdit: boolean; current: string }) {
+function Leaf({ n, beside, nodes, depth, space, canEdit, current }: { n: Node; beside: Node[]; nodes: Kids; depth: number; space: string; canEdit: boolean; current: string }) {
   const [over, setOver] = useState<'' | 'before' | 'in'>('');
   const has = nodes.has(n.id);
   const isOpen = opened.has(n.id);
@@ -79,7 +89,7 @@ function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Ki
   };
   return (
     <li>
-      <div class={`leaf ${current === n.id ? 'current' : ''} ${over ? `over-${over}` : ''}`} style={{ paddingLeft: px(6 + depth * 14) }} draggable={canEdit}
+      <div id={`leaf-${n.id}`} class={`leaf ${current === n.id ? 'current' : ''} ${over ? `over-${over}` : ''}`} style={{ paddingLeft: px(6 + depth * 14) }} draggable={canEdit}
         onDragStart={(e) => { dragging = { id: n.id, space }; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', n.title); }}
         onDragEnd={() => { dragging = null; }}
         onDragOver={(e) => { if (!dragging || dragging.id === n.id || !canEdit) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setOver(e.clientY - r.top < r.height * 0.3 ? 'before' : 'in'); }}
@@ -90,6 +100,8 @@ function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Ki
           <Menu label={t('More for {0}', n.title)} icon={Ellipsis} items={[
             { text: t('Add a page inside'), icon: Plus, run: () => void newPage(space, n.id) },
             { text: t('Add from a template'), icon: LayoutTemplate, run: () => askTemplate(space, n.id) },
+            beside[0]!.id !== n.id && { text: t('Move up'), icon: ArrowUp, run: () => void stepPage(n, beside, -1, space) },
+            beside.at(-1)!.id !== n.id && { text: t('Move down'), icon: ArrowDown, run: () => void stepPage(n, beside, 1, space) },
             { text: t('Move'), icon: FolderInput, run: () => movePage(n, space) },
             { text: t('Move to trash'), icon: Trash2, bad: true, run: () => trashPage(n) },
           ]} />
