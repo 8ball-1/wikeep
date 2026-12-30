@@ -1,6 +1,6 @@
 import { diffLines, diffWordsWithSpace } from 'diff';
 import { Bell, BellOff, Bold, Check as Tick, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
 import { type Page, type Person, actions, ago, api, attempt, bump, count, day, exact, go, language, loadTree, pagePath, set, size, stampDay, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { closedLabel, openLimits } from './limits.tsx';
@@ -325,6 +325,8 @@ function Say({ page, quote, thread, onSent, onDrop }: { page: Page; quote?: stri
   const ref = useRef<HTMLTextAreaElement>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [asked, setAsked] = useState<string | null>(null);
+  const [at, setAt] = useState(0);
+  const list = useId();
   useEffect(() => { if (quote || thread) ref.current?.focus(); void api<Person[]>('/people').then(setPeople, () => {}); }, []);
   const send = async () => {
     const body = ref.current!.value.trim();
@@ -332,13 +334,27 @@ function Say({ page, quote, thread, onSent, onDrop }: { page: Page; quote?: stri
     const ok = await attempt(() => api(`/pages/${page.id}/comments`, { body: { body, quote, thread } }));
     if (ok) { ref.current!.value = ''; onSent?.(); }
   };
-  const look = () => { const el = ref.current!; const m = /(?:^|\s)@([^@\n]{0,30})$/.exec(el.value.slice(0, el.selectionStart)); setAsked(m ? m[1]!.toLowerCase() : null); };
+  const look = () => { const el = ref.current!; const m = /(?:^|\s)@([^@\n]{0,30})$/.exec(el.value.slice(0, el.selectionStart)); setAsked(m ? m[1]!.toLowerCase() : null); setAt(0); };
   const match = asked === null ? [] : people.filter((p) => p.name.toLowerCase().includes(asked) && p.name.toLowerCase() !== asked).slice(0, 5);
+  const choose = (p: Person) => { const el = ref.current!; const end = el.selectionStart; const before = el.value.slice(0, end).replace(/@[^@\n]*$/, `@${p.name} `); el.value = before + el.value.slice(end); el.setSelectionRange(before.length, before.length); setAsked(null); };
+  const key = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return; // still choosing Japanese or Chinese letters. Safari only says so with 229
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); return; }
+    if (!match.length || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (e.key === 'ArrowDown') setAt((at + 1) % match.length);
+    else if (e.key === 'ArrowUp') setAt((at - 1 + match.length) % match.length);
+    else if (e.key === 'Enter' || e.key === 'Tab') choose(match[at]!);
+    else if (e.key === 'Escape') setAsked(null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
     <div class="say">
       {quote && <blockquote>{quote}<IconButton i={X} label={t('Remove quote')} onClick={onDrop} /></blockquote>}
-      <textarea ref={ref} rows={thread ? 2 : 3} placeholder={thread ? t('Reply') : t('Write a comment. Use @ to mention someone.')} aria-label={thread ? t('Reply') : t('Comment')} onInput={look} onBlur={() => setTimeout(() => setAsked(null), 150)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }} />
-      {match.length > 0 && <div class="mentions">{match.map((p) => <button type="button" key={p.id} onMouseDown={(e) => { e.preventDefault(); const el = ref.current!; const at = el.selectionStart; const before = el.value.slice(0, at).replace(/@[^@\n]*$/, `@${p.name} `); el.value = before + el.value.slice(at); el.setSelectionRange(before.length, before.length); setAsked(null); }}><Avatar who={p} size={20} />{p.name}</button>)}</div>}
+      <textarea ref={ref} rows={thread ? 2 : 3} placeholder={thread ? t('Reply') : t('Write a comment. Use @ to mention someone.')} aria-label={thread ? t('Reply') : t('Comment')} onInput={look} onBlur={() => setTimeout(() => setAsked(null), 150)} onKeyDown={key}
+        aria-autocomplete="list" aria-controls={match.length ? list : undefined} aria-activedescendant={match.length ? `${list}-${at}` : undefined} />
+      {match.length > 0 && <div class="mentions" role="listbox" id={list} aria-label={t('People')}>{match.map((p, n) => <button type="button" key={p.id} role="option" id={`${list}-${n}`} aria-selected={n === at} tabIndex={-1} onMouseMove={() => setAt(n)} onMouseDown={(e) => { e.preventDefault(); choose(p); }}><Avatar who={p} size={20} />{p.name}</button>)}</div>}
       <button type="button" class="primary small" onClick={() => void send()}>{thread ? t('Reply') : t('Comment')}</button>
     </div>
   );
