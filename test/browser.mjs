@@ -458,6 +458,44 @@ try {
     });
     assert.deepEqual(pages.sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })), [['Budget', 'Word one', 'red'], ['budget 2', 'Word two', 'blue'], ['Budget 3', 'Web page', ''], ['BUDGET 4', 'Markdown', '']]);
   });
+  await step('chooses a person to mention with the keyboard', async () => {
+    const id = await make('Mentions', 'Text');
+    await olga.goto(`${base}/p/${id}`);
+    await olga.getByRole('button', { name: /^Comments/ }).click();
+    const box = olga.getByRole('textbox', { name: 'Comment' });
+    const options = olga.getByRole('listbox', { name: 'People' }).getByRole('option');
+    const chosen = () => box.evaluate((el) => { const o = document.getElementById(el.getAttribute('aria-activedescendant')); return o?.getAttribute('aria-selected') === 'true' ? o.lastChild.textContent : null; });
+    await box.pressSequentially('Hi @m');
+    await options.first().waitFor();
+    const names = await options.evaluateAll((all) => all.map((o) => o.lastChild.textContent));
+    assert.ok(names.length > 1, `more than one person: ${names}`);
+    await shot(olga, 'mention');
+    assert.equal(await chosen(), names[0]);
+    await box.press('ArrowDown');
+    assert.equal(await chosen(), names[1]);
+    await box.press('ArrowUp');
+    await box.press('ArrowUp');
+    assert.equal(await chosen(), names.at(-1), 'goes around');
+    // An input method uses the same keys to choose letters.
+    await box.evaluate((el) => { for (const key of ['ArrowDown', 'Enter', 'Escape']) el.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true, cancelable: true })); });
+    assert.equal(await chosen(), names.at(-1));
+    await box.press('Enter');
+    assert.equal(await box.inputValue(), `Hi @${names.at(-1)} `);
+    await box.pressSequentially('and @m');
+    await box.press('Tab');
+    assert.equal(await box.inputValue(), `Hi @${names.at(-1)} and @${names[0]} `);
+    await box.pressSequentially('@m');
+    await options.first().waitFor();
+    await box.press('Escape');
+    await options.first().waitFor({ state: 'detached' });
+    await box.press('Enter');
+    assert.ok((await box.inputValue()).endsWith('@m\n'), 'Enter is a new line again');
+    await box.pressSequentially('@m');
+    await options.first().waitFor();
+    await box.press('ControlOrMeta+Enter');
+    await olga.locator('.thread').waitFor();
+    assert.equal(await box.inputValue(), '');
+  });
   await step('signs in with a second step', async () => {
     await mia.goto(`${base}/settings`);
     await shot(mia, 'settings-you');
