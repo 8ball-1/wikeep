@@ -225,12 +225,13 @@ function Keys({ me }: { me: Me }) {
           <h3>{t('Claude Code')}</h3><Copy text={`claude mcp add --transport http wiki ${url} --header "Authorization: Bearer ${key}"`} label={t('Copy command')} />
           <h3>{t('Cursor, VS Code and others')}</h3><p>{tx('Add a server with this address, and the key as a header named {0} with the value {1} and then the key.', <code>Authorization</code>, <code>Bearer</code>)}</p><Copy text={url} label={t('Copy address')} />
           <button type="button" onClick={() => setKey('')}>{t('Done')}</button>
-        </> : <Form action={t('Create key')} run={async (d) => { const r = await api<{ key: string }>('/keys', { body: { name: d.name, scope: d.scope } }); setKey(r.key); reload(); }}>
+        </> : <Form action={t('Create key')} run={async (d) => { const r = await api<{ key: string }>('/keys', { body: { name: d.name, scope: d.scope, days: Number(d.days) || null } }); setKey(r.key); reload(); }}>
           <Field label={t('Name')} name="name" required maxLength={60} placeholder={t('Claude on my laptop')} />
           <Choice label={t('What it may do')} name="scope" value="suggest" options={[['read', SCOPES().read!], ['suggest', t('{0} (a person approves each one)', SCOPES().suggest)], ['write', t('{0} (changes happen at once)', SCOPES().write)]]} />
+          <Choice label={t('It stops working')} name="days" options={[['', t('Never')], ['30', t('After 30 days')], ['90', t('After 90 days')], ['365', t('After a year')]]} />
         </Form>}
       </section>
-      {data && data.length > 0 && <section><h2>{t('Your keys')}</h2><div class="rows">{data.map((k) => <div class="row" key={k.id}><Icon i={KeyRound} /><span class="grow"><strong>{k.name}</strong><small>{SCOPES()[k.scope]}. {k.used ? t('Last used {0}.', ago(k.used)) : t('Not used yet.')}</small></span><button type="button" class="plain bad" onClick={() => confirmThen(t('Remove “{0}”?', k.name), t('The tool using it loses access straight away.'), t('Remove key'), async () => { await api(`/keys/${k.id}`, { method: 'DELETE' }); reload(); return true; })}>{t('Remove')}</button></div>)}</div></section>}
+      {data && data.length > 0 && <section><h2>{t('Your keys')}</h2><div class="rows">{data.map((k) => <div class="row" key={k.id}><Icon i={KeyRound} /><span class="grow"><strong>{k.name}</strong><small>{SCOPES()[k.scope]}. {k.used ? t('Last used {0}.', ago(k.used)) : t('Not used yet.')} {k.ends ? (k.ends > Date.now() ? <span title={exact(k.ends)}>{t('Ends {0}.', day(k.ends))}</span> : <span class="error">{t('It ended {0} and no longer works.', day(k.ends))}</span>) : t('No end date.')}</small></span><button type="button" class="plain bad" onClick={() => confirmThen(t('Remove “{0}”?', k.name), t('The tool using it loses access straight away.'), t('Remove key'), async () => { await api(`/keys/${k.id}`, { method: 'DELETE' }); reload(); return true; })}>{t('Remove')}</button></div>)}</div></section>}
     </>
   );
 }
