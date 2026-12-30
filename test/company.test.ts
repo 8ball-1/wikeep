@@ -286,6 +286,20 @@ describe('chat apps, webhooks and Ask', () => {
     assert.equal((await send('wrong')).status, 401);
     assert.equal((await send('slacksecret', 1000)).status, 401, 'an old request cannot be sent again');
   });
+  it('finds short wiki terms but ignores common words', async () => {
+    await w.page(w.owner, { title: 'Remote access', body: 'VPN client' });
+    await w.page(w.owner, { title: 'Benefits', body: 'Ask HR about coverage.' });
+    await w.page(w.owner, { title: 'How you use the app' });
+    await w.owner.put('/admin/ask', { url: `${base}/v1`, model: 'm', key: 'aikey' });
+    const titles = async (question: string) => {
+      const r = await w.owner.raw('/api/ask', { method: 'POST', body: JSON.stringify({ question }), headers: { 'content-type': 'application/json' } });
+      return JSON.parse((await r.text()).split('\n')[0]!.slice(6)).pages.map((p: { title: string }) => p.title);
+    };
+    assert.deepEqual(await titles('How do I use the VPN?'), ['Remote access']);
+    assert.deepEqual(await titles('HR'), ['Benefits']);
+    assert.deepEqual(await titles('the how you'), []);
+  });
+
   it('answers questions from pages the asker can open, and no others', async () => {
     const hidden = (await w.owner.post('/spaces', { name: 'HR', private: true })).data.id;
     await w.page(w.owner, { space: hidden, title: 'Holiday secrets', body: 'Managers get forty days of holiday.' });
