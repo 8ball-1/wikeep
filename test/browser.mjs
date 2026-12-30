@@ -373,6 +373,26 @@ try {
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
     if (shots) writeFileSync(join(shots, 'page.pdf'), pdf);
   });
+  await step('finds the words of a comment across bold text, links and paragraphs', async () => {
+    const id = await make('Forms', ['# Before you start', '', 'Please send the **signed form** to the [office](https://example.com) with `form.pdf`.', '', 'It takes *two* days.', '', '- Bring your key'].join('\n'));
+    const quotes = {
+      'send the signed form to the office': ['Please send the signed form to the office with form.pdf.'],
+      'office with form.pdf. It takes two days': ['Please send the signed form to the office with form.pdf.', 'It takes two days.'],
+      'the **signed form** to': ['Please send the signed form to the office with form.pdf.'],
+      'Before you start Please send': ['Before you start#', 'Please send the signed form to the office with form.pdf.'],
+      'It takes two days. Bring your key and': [],
+      'signed letter': [],
+    };
+    await olga.evaluate(async ([id, quotes]) => { for (const quote of quotes) await fetch(`/api/pages/${id}/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: 'Here', quote }) }); }, [id, Object.keys(quotes)]);
+    await olga.goto(`${base}/p/${id}`);
+    await olga.getByRole('button', { name: /^Comments/ }).click();
+    for (const [quote, blocks] of Object.entries(quotes)) {
+      await wait(async () => !(await olga.locator('.flash, .toast').count()), 'the last search to fade');
+      await olga.locator('.thread blockquote', { hasText: quote }).click();
+      if (blocks.length) assert.deepEqual(await olga.locator('.flash').allTextContents(), blocks, quote);
+      else await olga.getByText('Those words are no longer on the page.').waitFor();
+    }
+  });
   await step('draws a picture, and changes it later', async () => {
     await olga.goto(`${base}/p/${rich}?edit`);
     const draw = async () => {
