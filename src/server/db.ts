@@ -225,6 +225,10 @@ export class Db {
     }
     mkdirSync(join(dir, 'files'), { recursive: true });
     this.raw = new DatabaseSync(join(dir, 'wiki.db'));
+    // Windows does not let anyone move or delete a file that is still open, so never leave it open after a failure.
+    try { this.prepare(opts); } catch (e) { this.raw.close(); throw e; }
+  }
+  private prepare(opts: { say?: (line: string) => void; update?: 'yes' | 'refuse' | 'leave' }) {
     // FULL means that once we say something is saved, it survives a power cut too.
     this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -65536; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 67108864;');
     const { user_version: at } = this.raw.prepare('PRAGMA user_version').get() as { user_version: number };
