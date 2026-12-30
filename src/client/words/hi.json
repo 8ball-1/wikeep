@@ -380,9 +380,11 @@
  "More": "और",
  "More for {0}": "{0} के और विकल्प",
  "Move": "ले जाएँ",
+ "Move down": "नीचे ले जाएँ",
  "Move page": "पेज ले जाएँ",
  "Move the page to the trash first.": "पहले पेज को ट्रैश में डालें।",
  "Move to trash": "ट्रैश में डालें",
+ "Move up": "ऊपर ले जाएँ",
  "Move “{0}”": "“{0}” को ले जाएँ",
  "Moved": "ले जाया गया",
  "Moved “{0}” to the trash": "“{0}” ट्रैश में डाला गया",
@@ -879,5 +881,6 @@
  "{0} suggested edit waiting for review": "{0} सुझाया बदलाव देखे जाने के इंतज़ार में",
  "{0} suggested edits waiting for review": "{0} सुझाए बदलाव देखे जाने के इंतज़ार में",
  "{0} thing needs a look": "{0} बात पर ध्यान देना है",
- "{0} things need a look": "{0} बातों पर ध्यान देना है"
+ "{0} things need a look": "{0} बातों पर ध्यान देना है",
+ "“{0}” is now number {1} of {2}.": "“{0}” अब {2} में से {1} नंबर पर है।"
 }

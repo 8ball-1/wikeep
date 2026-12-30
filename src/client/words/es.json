@@ -380,9 +380,11 @@
  "More": "Más",
  "More for {0}": "Más sobre {0}",
  "Move": "Mover",
+ "Move down": "Bajar",
  "Move page": "Mover página",
  "Move the page to the trash first.": "Primero envía la página a la papelera.",
  "Move to trash": "Enviar a la papelera",
+ "Move up": "Subir",
  "Move “{0}”": "Mover «{0}»",
  "Moved": "Movido",
  "Moved “{0}” to the trash": "«{0}» está en la papelera",
@@ -879,5 +881,6 @@
  "{0} suggested edit waiting for review": "{0} cambio sugerido por revisar",
  "{0} suggested edits waiting for review": "{0} cambios sugeridos por revisar",
  "{0} thing needs a look": "{0} cosa necesita atención",
- "{0} things need a look": "{0} cosas necesitan atención"
+ "{0} things need a look": "{0} cosas necesitan atención",
+ "“{0}” is now number {1} of {2}.": "«{0}» es ahora la número {1} de {2}."
 }

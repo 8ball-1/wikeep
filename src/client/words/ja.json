@@ -380,9 +380,11 @@
  "More": "その他",
  "More for {0}": "{0}のその他の操作",
  "Move": "移動",
+ "Move down": "下へ移動",
  "Move page": "ページを移動",
  "Move the page to the trash first.": "先にページをゴミ箱へ移動してください。",
  "Move to trash": "ゴミ箱へ移動",
+ "Move up": "上へ移動",
  "Move “{0}”": "「{0}」を移動",
  "Moved": "移動しました",
  "Moved “{0}” to the trash": "「{0}」をゴミ箱へ移動しました",
@@ -879,5 +881,6 @@
  "{0} suggested edit waiting for review": "確認待ちの提案が{0}件",
  "{0} suggested edits waiting for review": "確認待ちの提案が{0}件",
  "{0} thing needs a look": "確認が必要なものが{0}件あります",
- "{0} things need a look": "確認が必要なものが{0}件あります"
+ "{0} things need a look": "確認が必要なものが{0}件あります",
+ "“{0}” is now number {1} of {2}.": "「{0}」は{2}件中{1}番目になりました。"
 }

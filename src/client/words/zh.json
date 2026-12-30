@@ -380,9 +380,11 @@
  "More": "更多",
  "More for {0}": "{0} 的更多操作",
  "Move": "移动",
+ "Move down": "下移",
  "Move page": "移动页面",
  "Move the page to the trash first.": "请先把页面移到回收站。",
  "Move to trash": "移到回收站",
+ "Move up": "上移",
  "Move “{0}”": "移动“{0}”",
  "Moved": "已移动",
  "Moved “{0}” to the trash": "已将“{0}”移到回收站",
@@ -879,5 +881,6 @@
  "{0} suggested edit waiting for review": "{0} 条修改建议待审核",
  "{0} suggested edits waiting for review": "{0} 条修改建议待审核",
  "{0} thing needs a look": "有 {0} 项需要查看",
- "{0} things need a look": "有 {0} 项需要查看"
+ "{0} things need a look": "有 {0} 项需要查看",
+ "“{0}” is now number {1} of {2}.": "“{0}”现在是第 {1} 个，共 {2} 个。"
 }
