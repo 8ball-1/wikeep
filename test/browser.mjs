@@ -371,6 +371,33 @@ try {
     await olga.locator('.side').getByRole('link', { name: 'Office map' }).waitFor();
     await shot(olga, 'space');
   });
+  await step('keeps files with the same name apart, with their pictures', async () => {
+    const png = (color) => Buffer.concat([Buffer.from('iVBORw0KGgo=', 'base64'), Buffer.from(color)]);
+    const word = (text, color) => Buffer.from(zipSync({
+      '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
+      '_rels/.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
+      'word/_rels/document.xml.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="p1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/a.png"/></Relationships>'),
+      'word/document.xml': strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p><w:p><w:r><w:drawing><wp:inline><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="p1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>`),
+      'word/media/a.png': png(color),
+    }));
+    const file = (name, buffer) => ({ name, mimeType: 'application/octet-stream', buffer });
+    await olga.locator('input[type=file][multiple]').setInputFiles([
+      file('Budget.docx', word('Word one', 'red')), file('budget.docx', word('Word two', 'blue')),
+      file('Budget.html', Buffer.from('<title>Budget</title><p>Web page</p>')), file('BUDGET.md', Buffer.from('Markdown')),
+    ]);
+    await olga.locator('.side').getByRole('link', { name: 'BUDGET 4' }).waitFor();
+    const pages = await olga.evaluate(async () => {
+      const get = (path) => fetch(path).then((r) => r.json());
+      const { spaces } = await get('/api/me');
+      const found = (await get(`/api/spaces/${spaces[0].id}/tree`)).filter((p) => /^budget/i.test(p.title));
+      return Promise.all(found.map(async (p) => {
+        const { body } = await get(`/api/pages/${p.id}`);
+        const picture = /\]\((\/files\/[^)]+)\)/.exec(body)?.[1];
+        return [p.title, body.replace(/!\[.*/s, '').trim(), picture ? (await (await fetch(picture)).text()).slice(-4).replace(/\W/g, '') : ''];
+      }));
+    });
+    assert.deepEqual(pages.sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })), [['Budget', 'Word one', 'red'], ['budget 2', 'Word two', 'blue'], ['Budget 3', 'Web page', ''], ['BUDGET 4', 'Markdown', '']]);
+  });
   await step('signs in with a second step', async () => {
     await mia.goto(`${base}/settings`);
     await shot(mia, 'settings-you');
