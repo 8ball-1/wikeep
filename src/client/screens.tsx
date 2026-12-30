@@ -274,8 +274,33 @@ const DID = (): Record<string, string> => ({
   'group.created': t('Created a group'), 'group.deleted': t('Deleted a group'), 'group.member': t('Changed who is in a group'), 'hook.created': t('Added a chat app'), 'hook.removed': t('Removed a chat app'), 'plugin.added': t('Added a plugin'), 'plugin.removed': t('Removed a plugin'), 'plugin.on': t('Switched on a plugin'), 'plugin.off': t('Switched off a plugin'), 'password.reset': t('Password reset on the server'),
 });
 function Activity() {
-  const { data } = useLoad(() => api<any[]>('/activity'), []);
-  return <section><p>{t('Sign-ins and changes to access. Edits are in each page’s history.')}</p><div class="table"><table><thead><tr><th>{t('When')}</th><th>{t('Who')}</th><th>{t('What')}</th><th>{t('Details')}</th><th>{t('Address')}</th></tr></thead><tbody>{data?.map((a, n) => <tr key={n}><td title={exact(a.at)}>{ago(a.at)}</td><td>{a.who ?? ''}</td><td>{DID()[a.action] ?? a.action}</td><td>{a.detail}</td><td>{a.ip}</td></tr>)}</tbody></table></div></section>;
+  const [f, setF] = useState({ who: '', action: '', from: '', to: '' });
+  const [older, setOlder] = useState<any[]>([]);
+  const [end, setEnd] = useState(false);
+  const { data: people } = useLoad(() => api<any[]>('/people'), []);
+  // Days are meant as the person sees them on their own clock, and the last one counts too.
+  const start = (day: string, plus = 0) => { const [y, m, d] = day.split('-').map(Number) as [number, number, number]; return String(new Date(y, m - 1, d + plus).getTime()); };
+  const q = new URLSearchParams(Object.entries({ who: f.who, action: f.action, from: f.from && start(f.from), to: f.to && start(f.to, 1) }).filter(([, v]) => v)).toString();
+  const { data: first, error } = useLoad(() => api<any[]>(`/activity?${q}`), [q]);
+  const now = useRef(q);
+  now.current = q;
+  const change = (part: Partial<typeof f>) => { setF({ ...f, ...part }); setOlder([]); setEnd(false); };
+  const data = first && [...first, ...older];
+  const more = async () => { const rows = await attempt(() => api<any[]>(`/activity?${q}${q ? '&' : ''}before=${data!.at(-1).id}`)); if (rows && now.current === q) { setOlder([...older, ...rows]); setEnd(rows.length < 300); } };
+  return <section><p>{t('Sign-ins and changes to access. Edits are in each page’s history.')}</p>
+    <div class="pair">
+      <Choice label={t('Who')} name="who" value={f.who} onChange={(who) => change({ who })} options={[['', t('Everyone')], ...(people ?? []).map((p) => [p.id, p.name] as [string, string])]} />
+      <Choice label={t('What')} name="action" value={f.action} onChange={(action) => change({ action })} options={[['', t('Everything')], ...Object.entries(DID()).sort((a, b) => a[1].localeCompare(b[1]))]} />
+    </div>
+    <div class="pair">
+      <Field label={t('From')} name="from" type="date" value={f.from} max={f.to || undefined} onChange={(e) => change({ from: e.currentTarget.value })} />
+      <Field label={t('Until')} name="to" type="date" value={f.to} min={f.from || undefined} onChange={(e) => change({ to: e.currentTarget.value })} />
+    </div>
+    <p><a class="button" href={`/api/activity/csv?${q}`} download="activity.csv"><Icon i={Download} size={16} />{t('Save as a CSV file')}</a></p>
+    {error && <p class="error">{error.message}</p>}
+    {data?.length === 0 && <p class="quiet">{t('Nothing matches this.')}</p>}
+    <div class="table"><table><thead><tr><th>{t('When')}</th><th>{t('Who')}</th><th>{t('What')}</th><th>{t('Details')}</th><th>{t('Address')}</th></tr></thead><tbody>{data?.map((a) => <tr key={a.id}><td title={exact(a.at)}>{ago(a.at)}</td><td>{a.who ?? ''}</td><td>{DID()[a.action] ?? a.action}</td><td>{a.detail}</td><td>{a.ip}</td></tr>)}</tbody></table></div>
+    {first && first.length >= 300 && !end && <button type="button" class="spaced" onClick={() => void more()}>{t('Show older entries')}</button>}</section>;
 }
 
 // ---------- before signing in ----------
