@@ -12,7 +12,7 @@ const HELP = `Quillhouse ${VERSION}, a team wiki that runs as one small program.
   quillhouse                      Start the wiki
   quillhouse backup <folder>      Save a full copy. Safe while the wiki is running.
   quillhouse export <folder>      Write every page as Markdown files
-  quillhouse password <email>     Set a new password for someone
+  quillhouse password <email>     Set a new password for someone, and turn off their two-step sign-in
 
 Options
   --port <number>    Port to listen on (default 4600)
@@ -114,7 +114,7 @@ if (command === 'start') {
       rl.close();
       let password = '';
       try { password = goodPassword(line); } catch (e) { stop((e as Error).message); }
-      db.run('UPDATE users SET password = ?, disabled = 0 WHERE id = ?', await hashPassword(password), user.id);
+      db.run('UPDATE users SET password = ?, disabled = 0, totp = NULL WHERE id = ?', await hashPassword(password), user.id);
       db.run('DELETE FROM sessions WHERE user_id = ?', user.id);
       log(db, null, 'password.reset', user.email);
       console.log('Done. They are signed out everywhere and can sign in with the new password.');

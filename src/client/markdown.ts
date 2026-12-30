@@ -1,10 +1,11 @@
 import DOMPurify from 'dompurify';
 import { Marked, type Tokens } from 'marked';
+import { blocks, msg, t } from './lib.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export const headingId = (text: string) => text.toLowerCase().replace(/<[^>]+>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
 
-const NOTES: Record<string, string> = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' };
+const NOTES: Record<string, string> = { NOTE: msg('Note'), TIP: msg('Tip'), IMPORTANT: msg('Important'), WARNING: msg('Warning'), CAUTION: msg('Caution') };
 
 export interface RenderOptions { links?: Record<string, string | null>; filesFrom?: string; pageLink?: (id: string) => string }
 
@@ -17,10 +18,10 @@ export function render(md: string, opts: RenderOptions = {}): string {
       {
         name: 'wiki', level: 'inline', start: (s) => s.indexOf('[['),
         tokenizer(src) { const m = /^\[\[([^\[\]|\n]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]/.exec(src); return m ? { type: 'wiki', raw: m[0], to: m[1]!.trim(), label: (m[2] ?? m[1])!.trim() } : undefined; },
-        renderer(t) {
-          const [title, hash] = String(t.to).split('#') as [string, string?];
+        renderer(tok) {
+          const [title, hash] = String(tok.to).split('#') as [string, string?];
           const id = opts.links?.[title.trim().toLowerCase()];
-          return id ? `<a href="${opts.pageLink?.(id) ?? `/p/${id}`}${hash ? `#${esc(headingId(hash))}` : ''}">${esc(t.label)}</a>` : `<a class="missing" data-create="${esc(title.trim())}" title="This page does not exist yet">${esc(t.label)}</a>`;
+          return id ? `<a href="${opts.pageLink?.(id) ?? `/p/${id}`}${hash ? `#${esc(headingId(hash))}` : ''}">${esc(tok.label)}</a>` : `<a class="missing" data-create="${esc(title.trim())}" title="${esc(t('This page does not exist yet.'))}">${esc(tok.label)}</a>`;
         },
       },
       {
@@ -52,7 +53,7 @@ export function render(md: string, opts: RenderOptions = {}): string {
         const kind = /^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(raw)?.[1]?.toUpperCase();
         if (!kind) return `<blockquote>${this.parser.parse(tokens)}</blockquote>`;
         const inner = this.parser.parse(tokens).replace(/^<p>\[![A-Za-z]+\]\s*(?:<br>)?/, '<p>').replace(/^<p>\s*<\/p>/, '');
-        return `<div class="note note-${kind.toLowerCase()}"><strong>${NOTES[kind]}</strong>${inner}</div>`;
+        return `<div class="note note-${kind.toLowerCase()}"><strong>${t(NOTES[kind]!)}</strong>${inner}</div>`;
       },
       table({ header, rows }: Tokens.Table) {
         const cell = (c: Tokens.TableCell, tag: string) => `<${tag}${c.align ? ` class="${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
@@ -88,6 +89,15 @@ export function render(md: string, opts: RenderOptions = {}): string {
 let diagrams = 0;
 /** Colors code and draws math and diagrams, loading each tool only when a page needs it. */
 export async function enhance(el: HTMLElement, dark: boolean) {
+  for (const c of el.querySelectorAll<HTMLElement>('.code code[data-lang]')) {
+    const b = blocks.get(c.dataset.lang!);
+    if (!b) continue;
+    const place = document.createElement('div');
+    place.className = `plugin-block plugin-${c.dataset.lang}`;
+    const text = c.textContent ?? '';
+    c.closest('.code')!.replaceWith(place);
+    void (async () => b.draw(place, text, { dark }))().catch((e) => { place.textContent = `${b.title}: ${String((e as Error).message)}`; place.classList.add('diagram-error'); });
+  }
   const code = [...el.querySelectorAll<HTMLElement>('.code code')];
   for (const c of code) {
     const box = c.closest('.code')!;
@@ -95,8 +105,8 @@ export async function enhance(el: HTMLElement, dark: boolean) {
     const b = document.createElement('button');
     b.className = 'copy';
     b.type = 'button';
-    b.textContent = 'Copy';
-    b.onclick = () => navigator.clipboard.writeText(c.textContent ?? '').then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => { b.textContent = 'Press Ctrl C'; });
+    b.textContent = t('Copy');
+    b.onclick = () => navigator.clipboard.writeText(c.textContent ?? '').then(() => { b.textContent = t('Copied'); setTimeout(() => { b.textContent = t('Copy'); }, 1500); }, () => { b.textContent = 'Press Ctrl C'; });
     box.append(b);
   }
   const jobs: Promise<unknown>[] = [];

@@ -1,0 +1,278 @@
+import { ArrowUp, FileText, Network, Printer } from 'lucide';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ApiError, type Page, ago, api, count, day, go, language, pagePath, state, t, use, useLoad } from './lib.ts';
+import { Prose } from './page.tsx';
+import { link } from './shell.tsx';
+import { Avatar, Check, Dialog, Emoji, Form, Icon, close, px } from './ui.tsx';
+
+// ---------- questions answered from the wiki ----------
+interface Turn { q: string; a: string; pages: { n: number; id: string; title: string; icon: string; space: string; due: boolean }[]; error?: string; done?: boolean }
+export function Ask({ first }: { first: string }) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const asked = useRef(false);
+  const run = async (q: string) => {
+    if (!q.trim() || busy) return;
+    setBusy(true);
+    const before = turns.filter((x) => x.done).map(({ q: a, a: b }) => ({ q: a, a: b }));
+    const change = (f: (x: Turn) => Turn) => setTurns((l) => [...l.slice(0, -1), f(l.at(-1)!)]);
+    setTurns((l) => [...l, { q, a: '', pages: [] }]);
+    try {
+      const r = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: q, before }) });
+      if (!r.ok || !r.body) throw new ApiError(r.status, t((await r.json().catch(() => ({}))).error ?? 'Something went wrong. Try again.'));
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        rest += value;
+        const parts = rest.split('\n\n');
+        rest = parts.pop()!;
+        for (const p of parts) {
+          const e = JSON.parse(p.slice(6));
+          if (e.pages) change((x) => ({ ...x, pages: e.pages }));
+          if (e.text) change((x) => ({ ...x, a: x.a + e.text }));
+          if (e.error) change((x) => ({ ...x, error: t(e.error) }));
+          if (e.done) change((x) => ({ ...x, done: true }));
+        }
+      }
+    } catch (e) { change((x) => ({ ...x, error: (e as Error).message })); }
+    setBusy(false);
+    box.current?.focus();
+  };
+  useEffect(() => { if (first && !asked.current) { asked.current = true; void run(first); } else box.current?.focus(); }, []);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [turns]);
+  const send = () => { const el = box.current!; const q = el.value; el.value = ''; void run(q); };
+  return (
+    <div class="sheet ask">
+      <h1>Ask the wiki</h1>
+      <p class="lead">Answers come only from pages you can open, with links to check them.</p>
+      {turns.map((x, i) => {
+        const cited = new Set([...x.a.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+        const shown = x.done ? x.pages.filter((p) => cited.has(p.n)) : [];
+        const body = x.a.replace(/\[(\d+)\](?!\()/g, (m, n) => { const p = x.pages.find((y) => y.n === Number(n)); return p ? `[${n}](/p/${p.id})` : m; });
+        return (
+          <section class="turn" key={i}>
+            <h2>{x.q}</h2>
+            {body ? <Prose body={body} /> : !x.error && <p class="empty" role="status">{x.pages.length ? count(x.pages.length, 'Reading {0} page…', 'Reading {0} pages…') : 'Looking through the wiki…'}</p>}
+            {x.error && <p class="error" role="alert">{x.error}</p>}
+            {shown.length > 0 && <div class="cited">{shown.map((p) => <a key={p.n} {...link(pagePath(p))}><b>{p.n}</b><Emoji icon={p.icon} fallback={<Icon i={FileText} size={14} />} />{p.title}{p.due && <span class="due-dot due" title="Needs a check" />}</a>)}</div>}
+          </section>
+        );
+      })}
+      <div class="ask-in"><textarea ref={box} rows={2} aria-label="Your question" placeholder={turns.length ? 'Ask something else' : 'How many days of holiday do we get?'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }} /><button type="button" class="primary" disabled={busy} aria-label="Ask" onClick={send}><Icon i={ArrowUp} size={17} /></button></div>
+      <div ref={end} />
+    </div>
+  );
+}
+
+// ---------- a picture of how pages link ----------
+export function LinkMap({ space }: { space: string }) {
+  const s = use((x) => x.me!.spaces.find((y) => y.id === space));
+  const { data, error } = useLoad(() => api<{ pages: { id: string; title: string; icon: string; parent: string | null }[]; links: { a: string; b: string }[] }>(`/spaces/${space}/map`), [space]);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const dark = use((x) => x.version['theme']);
+  const [lone, setLone] = useState(0);
+  useEffect(() => {
+    if (!data || !canvas.current) return;
+    const el = canvas.current;
+    const g = el.getContext('2d')!;
+    const css = getComputedStyle(document.documentElement);
+    const [ink, dim, line, page] = ['--ink', '--dim', '--line', '--page'].map((v) => css.getPropertyValue(v).trim()) as [string, string, string, string];
+    const nodes = data.pages.map((p, i) => ({ ...p, x: Math.cos(i * 2.4) * Math.sqrt(i + 1) * 26, y: Math.sin(i * 2.4) * Math.sqrt(i + 1) * 26, vx: 0, vy: 0, n: 0 }));
+    const by = new Map(nodes.map((n) => [n.id, n]));
+    const edges = [...data.links.map((l) => ({ a: by.get(l.a)!, b: by.get(l.b)!, tree: false })), ...data.pages.filter((p) => p.parent && by.has(p.parent)).map((p) => ({ a: by.get(p.parent!)!, b: by.get(p.id)!, tree: true }))];
+    for (const e of edges) { e.a.n++; e.b.n++; }
+    setLone(nodes.filter((n) => !n.n).length);
+    let [scale, ox, oy, heat, frame] = [1, 0, 0, 1, 0];
+    let hot: (typeof nodes)[number] | null = null;
+    let held: (typeof nodes)[number] | null = null;
+    let moved = 0;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = () => {
+      const cell = 120;
+      const grid = new Map<string, typeof nodes>();
+      for (const n of nodes) { const k = `${Math.floor(n.x / cell)},${Math.floor(n.y / cell)}`; const c = grid.get(k); if (c) c.push(n); else grid.set(k, [n]); }
+      for (const n of nodes) {
+        const [cx, cy] = [Math.floor(n.x / cell), Math.floor(n.y / cell)];
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of grid.get(`${cx + i},${cy + j}`) ?? []) {
+          if (m === n) continue;
+          const [dx, dy] = [n.x - m.x || 0.1, n.y - m.y || 0.1];
+          const d = Math.max(60, dx * dx + dy * dy);
+          n.vx += (dx / d) * 95 * heat; n.vy += (dy / d) * 95 * heat;
+        }
+        n.vx -= n.x * 0.003 * heat; n.vy -= n.y * 0.003 * heat;
+      }
+      for (const e of edges) { const [dx, dy] = [e.b.x - e.a.x, e.b.y - e.a.y]; const d = Math.hypot(dx, dy) || 1; const f = ((d - 80) / d) * 0.045 * heat; e.a.vx += dx * f; e.a.vy += dy * f; e.b.vx -= dx * f; e.b.vy -= dy * f; }
+      for (const n of nodes) { if (n !== held) { n.x += n.vx; n.y += n.vy; } n.vx *= 0.6; n.vy *= 0.6; }
+      heat *= 0.985;
+    };
+    const paint = () => {
+      const r = el.getBoundingClientRect();
+      const q = devicePixelRatio || 1;
+      if (el.width !== Math.round(r.width * q)) { el.width = Math.round(r.width * q); el.height = Math.round(r.height * q); }
+      g.setTransform(q, 0, 0, q, 0, 0);
+      g.clearRect(0, 0, r.width, r.height);
+      g.translate(r.width / 2 + ox, r.height / 2 + oy);
+      g.scale(scale, scale);
+      const near = new Set<unknown>(hot ? [hot, ...edges.flatMap((e) => (e.a === hot ? [e.b] : e.b === hot ? [e.a] : []))] : []);
+      for (const e of edges) { const lit = hot && (e.a === hot || e.b === hot); g.strokeStyle = lit ? ink : line; g.lineWidth = (lit ? 1.6 : 1) / scale; g.setLineDash(e.tree ? [3 / scale, 4 / scale] : []); g.beginPath(); g.moveTo(e.a.x, e.a.y); g.lineTo(e.b.x, e.b.y); g.stroke(); }
+      g.setLineDash([]);
+      g.textAlign = 'center';
+      for (const n of nodes) {
+        const size = 4 + Math.min(9, Math.sqrt(n.n) * 2.2);
+        g.globalAlpha = hot && !near.has(n) ? 0.25 : 1;
+        g.fillStyle = ink;
+        g.beginPath(); g.arc(n.x, n.y, size, 0, 7); g.fill();
+        if (scale > 0.75 || n.n > 5 || near.has(n)) { g.font = `${n === hot ? 600 : 400} ${12.5 / Math.max(scale, 0.75)}px Inter Variable, sans-serif`; g.lineWidth = 4 / scale; g.strokeStyle = page; g.fillStyle = n === hot ? ink : dim; const label = n.title.length > 32 ? `${n.title.slice(0, 30)}…` : n.title; const y = n.y + size + 14 / Math.max(scale, 0.75); g.strokeText(label, n.x, y); g.fillText(label, n.x, y); }
+        g.globalAlpha = 1;
+      }
+    };
+    const loop = () => { if (heat > 0.02) { step(); } paint(); frame = heat > 0.02 || held ? requestAnimationFrame(loop) : 0; };
+    const wake = () => { if (!frame) frame = requestAnimationFrame(loop); };
+    if (calm) { while (heat > 0.02) step(); }
+    for (let i = 0; i < 60; i++) step();
+    const far = Math.max(...nodes.map((n) => Math.hypot(n.x, n.y)), 100);
+    scale = Math.min(1.4, (Math.min(el.clientWidth, el.clientHeight) / 2 - 40) / far);
+    wake();
+    const at = (e: PointerEvent | WheelEvent) => { const r = el.getBoundingClientRect(); return [(e.clientX - r.left - r.width / 2 - ox) / scale, (e.clientY - r.top - r.height / 2 - oy) / scale] as const; };
+    const find = (e: PointerEvent) => { const [x, y] = at(e); let best = null; let d = 16 / scale + 6; for (const n of nodes) { const k = Math.hypot(n.x - x, n.y - y); if (k < d) { d = k; best = n; } } return best; };
+    el.onpointerdown = (e) => { held = find(e); moved = 0; el.setPointerCapture(e.pointerId); };
+    el.onpointermove = (e) => {
+      if (e.buttons) { moved += Math.abs(e.movementX) + Math.abs(e.movementY); if (held) { [held.x, held.y] = at(e); heat = Math.max(heat, 0.25); } else { ox += e.movementX; oy += e.movementY; } } else { const h = find(e); if (h !== hot) { hot = h; el.style.cursor = h ? 'pointer' : 'grab'; } }
+      wake();
+    };
+    el.onpointerup = () => { if (held && moved < 5) go(pagePath(held)); held = null; };
+    el.onwheel = (e) => { e.preventDefault(); const [x, y] = at(e); const k = Math.min(4, Math.max(0.1, scale * Math.exp(-e.deltaY * 0.0014))); ox -= x * (k - scale); oy -= y * (k - scale); scale = k; wake(); };
+    const size = new ResizeObserver(wake);
+    size.observe(el);
+    return () => { cancelAnimationFrame(frame); size.disconnect(); };
+  }, [data, dark]);
+  return (
+    <div class="map">
+      <header><h1><Icon i={Network} size={22} /> {s?.name}</h1><p>{data && <>{count(data.pages.length, '{0} page', '{0} pages')}, {count(data.links.length, '{0} link', '{0} links')}{lone > 0 && <>, {count(lone, '{0} page on its own', '{0} pages on their own')}</>}. </>}Solid lines are links, dashed lines show which page is inside which.</p></header>
+      {error && <p class="error">{error.message}</p>}
+      <canvas ref={canvas} role="img" aria-label="Map of links between pages" />
+      {data && <ul class="only-readers">{data.pages.map((p) => <li key={p.id}><a {...link(pagePath(p))}>{p.title}</a></li>)}</ul>}
+    </div>
+  );
+}
+
+// ---------- one person ----------
+export function PersonScreen({ id }: { id: string }) {
+  const { data, error } = useLoad(() => api<any>(`/people/${id}`), [id]);
+  if (error) return <div class="sheet"><h1>We could not find that person</h1><p>{error.message}</p></div>;
+  if (!data) return null;
+  const counts = new Map<number, number>(data.days.map((d: any) => [d.day, d.c]));
+  const today = Math.floor(Date.now() / 86_400_000);
+  const start = today - 363 - new Date(today * 86_400_000).getUTCDay();
+  const total = data.days.reduce((a: number, d: any) => a + d.c, 0);
+  return (
+    <div class="sheet">
+      <div class="person"><Avatar who={data} size={64} /><div><h1>{data.name}</h1><p class="quiet">Joined {day(data.at)}</p></div></div>
+      <section><h2>{count(total, '{0} edit in the last year', '{0} edits in the last year')}</h2>
+        <div class="year" role="img" aria-label={count(total, '{0} edit in the last year', '{0} edits in the last year')}>{Array.from({ length: today - start + 1 }, (_, i) => { const d = start + i; const c = counts.get(d) ?? 0; return <i key={d} class={`l${c === 0 ? 0 : c < 3 ? 1 : c < 7 ? 2 : 3}`} title={`${new Date(d * 86_400_000).toLocaleDateString(language)}: ${c}`} />; })}</div></section>
+      {data.looksAfter.length > 0 && <section><h2>Looks after</h2><div class="rows">{data.looksAfter.map((p: any) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{p.space}</small></span>{p.fresh.state !== 'ok' && p.fresh.state !== 'none' && <span class={`due-dot ${p.fresh.state}`} />}</a>)}</div></section>}
+      <section><h2>Worked on</h2>{!data.pages.length && <p class="empty">Nothing you can open yet.</p>}<div class="rows">{data.pages.map((p: any) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{p.space}</small></span><time>{ago(p.at)}</time></a>)}</div></section>
+    </div>
+  );
+}
+
+// ---------- paper and PDF ----------
+export function PrintDialog({ page }: { page: Page }) {
+  return (
+    <Dialog title="Print or save as PDF">
+      <p>Your browser’s print window opens next. To get a file, choose “Save as PDF” there.</p>
+      <Form action="Continue" cancel run={async (d) => { close(); window.open(`/print/${page.id}${d.below ? '?below' : ''}`, '_blank'); }}><Check label="Include the pages inside this one" name="below" hint="They are added in order, after a list of contents." /></Form>
+    </Dialog>
+  );
+}
+interface Leaf { id: string; title: string; icon: string; depth: number; body: string; links: Record<string, string | null> }
+export function Print({ id, below }: { id: string; below: boolean }) {
+  const { data, error } = useLoad(() => api<{ space: string; updatedAt: number; pages: Leaf[] }>(`/pages/${id}/branch${below ? '?below=1' : ''}`), [id]);
+  useEffect(() => {
+    if (!data) return;
+    document.title = data.pages[0]!.title;
+    let stop = false;
+    void (async () => {
+      const end = Date.now() + 15_000;
+      const waiting = () => [...document.images].some((i) => !i.complete) || document.querySelector('.mermaid-box:not([data-done]), .math:not([data-done])') || [...document.querySelectorAll('.mermaid-box')].some((b) => !b.querySelector('svg, .diagram-error'));
+      await document.fonts.ready;
+      do await new Promise((r) => setTimeout(r, 300)); while (!stop && Date.now() < end && waiting());
+      if (!stop) { document.documentElement.dataset.ready = '1'; if (!navigator.webdriver) print(); }
+    })();
+    return () => { stop = true; };
+  }, [data]);
+  if (error) return <div class="sheet"><p class="error">{error.message}</p></div>;
+  if (!data) return null;
+  const here = new Set(data.pages.map((p) => p.id));
+  const go2 = (p: string) => (here.has(p) ? `#pg-${p}` : `${state.me!.base}/p/${p}`);
+  return (
+    <main class="print">
+      <p class="no-print"><button type="button" class="primary" onClick={() => print()}><Icon i={Printer} size={16} />Print or save as PDF</button></p>
+      {data.pages.length > 1 && <section class="contents"><p class="label">{data.space}</p><h1>{data.pages[0]!.title}</h1><p class="quiet">{day(data.updatedAt)}</p><ol>{data.pages.map((p) => <li key={p.id} style={{ paddingLeft: px(p.depth * 18) }}><a href={`#pg-${p.id}`}>{p.title}</a></li>)}</ol></section>}
+      {data.pages.map((p) => <article key={p.id} id={`pg-${p.id}`}><h1 class="title">{p.icon && <Emoji icon={p.icon} />}{p.title}</h1><Prose body={p.body} links={p.links} pageLink={go2} /></article>)}
+    </main>
+  );
+}
+
+// ---------- slides ----------
+/** Splits a page into slides at its dividers, or at its headings if it has none. */
+export function slides(title: string, body: string): string[] {
+  const lines = body.split('\n');
+  let code = '';
+  const cuts: number[] = [];
+  const heads: number[] = [];
+  lines.forEach((l, i) => {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(l)?.[1];
+    if (f) { if (!code) code = f; else if (f.startsWith(code)) code = ''; return; }
+    if (code) return;
+    if (/^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l) && !(lines[i - 1] ?? '').trim()) cuts.push(i);
+    if (/^#{1,2} /.test(l)) heads.push(i);
+  });
+  const parts: string[] = [];
+  if (cuts.length) { let at = 0; for (const c of [...cuts, lines.length]) { parts.push(lines.slice(at, c).join('\n')); at = c + 1; } } else { let at = 0; for (const h of [...heads.filter((x) => x > 0), lines.length]) { parts.push(lines.slice(at, h).join('\n')); at = h; } }
+  const full = parts.map((p) => p.trim()).filter(Boolean);
+  return /^#\s/.test(full[0] ?? '') ? full : [`# ${title}`, ...full];
+}
+export function Present({ id }: { id: string }) {
+  const { data, error } = useLoad(() => api<{ pages: Leaf[] }>(`/pages/${id}/branch`), [id]);
+  const [at, setAt] = useState(0);
+  const p = data?.pages[0];
+  const all = useMemo(() => (p ? slides(p.title, p.body) : []), [p]);
+  const box = useRef<HTMLDivElement>(null);
+  const leave = () => { if (document.fullscreenElement) void document.exitFullscreen(); go(`/p/${id}`); };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); setAt((x) => Math.min(x + 1, all.length - 1)); }
+      if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); setAt((x) => Math.max(x - 1, 0)); }
+      if (e.key === 'Home') setAt(0);
+      if (e.key === 'End') setAt(all.length - 1);
+      if (e.key === 'f') void document.documentElement.requestFullscreen?.().catch(() => {});
+      if (e.key === 'Escape' && !document.fullscreenElement) leave();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [all.length]);
+  // Shrinks a crowded slide until it fits.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => { let k = 1; el.style.fontSize = ''; while (el.scrollHeight > el.clientHeight + 2 && k > 0.45) { k -= 0.05; el.style.fontSize = `calc(clamp(18px, 2.5vw, 40px) * ${k})`; } };
+    fit();
+    const late = [setTimeout(fit, 250), setTimeout(fit, 900)];
+    addEventListener('resize', fit);
+    return () => { late.forEach(clearTimeout); removeEventListener('resize', fit); };
+  }, [at, all]);
+  if (error) return <div class="sheet"><p class="error">{error.message}</p></div>;
+  if (!p) return null;
+  const only = /^# [^\n]+$/.test(all[at] ?? '');
+  return (
+    <main class={`present ${only ? 'only-title' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) setAt((x) => Math.min(x + 1, all.length - 1)); }}>
+      <div class="slide" ref={box} key={at}><Prose body={all[at] ?? ''} links={p.links} /></div>
+      <footer><span>{p.title}</span><span>{at + 1} / {all.length}</span><button type="button" class="plain" onClick={leave}>Close</button></footer>
+    </main>
+  );
+}

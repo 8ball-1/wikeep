@@ -24,10 +24,13 @@ const LEVEL: Record<string, Level> = { view: 1, edit: 2, manage: 3 };
 
 export class Access {
   constructor(private db: Db) {}
+  private static SQL = `SELECT s.id, s.private, s.team_role, m.role,
+    (SELECT max(CASE g.role WHEN 'manage' THEN 3 WHEN 'edit' THEN 2 ELSE 1 END) FROM space_groups g JOIN group_members gm ON gm.group_id = g.group_id WHERE g.space_id = s.id AND gm.user_id = ?) via_group
+    FROM spaces s LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?`;
 
-  private levelFrom(user: User, space: { private: number; team_role: string; role: string | null }): Level {
+  private levelFrom(user: User, space: { private: number; team_role: string; role: string | null; via_group: number | null }): Level {
     if (user.disabled) return 0;
-    const own = space.role ? LEVEL[space.role] : 0;
+    const own = Math.max(space.role ? LEVEL[space.role]! : 0, space.via_group ?? 0) as Level;
     if (space.private || user.role === 'guest') return user.role === 'guest' ? (Math.min(own, 2) as Level) : own;
     const team = user.role === 'member' ? LEVEL[space.team_role] : 3;
     return Math.max(own, team) as Level;
@@ -35,14 +38,14 @@ export class Access {
 
   space(user: User, spaceId: string): Level {
     const s = this.db.get<any>(
-      'SELECT s.private, s.team_role, m.role FROM spaces s LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ? WHERE s.id = ?', user.id, spaceId);
+      `${Access.SQL} WHERE s.id = ?`, user.id, user.id, spaceId);
     return s ? this.levelFrom(user, s) : 0;
   }
 
   /** Every space this person can open right now, with their level. Read fresh each time and never copied elsewhere. */
   spaces(user: User): Map<string, Level> {
     const out = new Map<string, Level>();
-    for (const s of this.db.all<any>('SELECT s.id, s.private, s.team_role, m.role FROM spaces s LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?', user.id)) {
+    for (const s of this.db.all<any>(Access.SQL, user.id, user.id)) {
       const level = this.levelFrom(user, s);
       if (level) out.set(s.id, level);
     }

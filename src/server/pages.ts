@@ -19,6 +19,9 @@ const person = (json: string | null) => (json ? JSON.parse(json) as { id: string
 
 export class Pages {
   emit: (e: Event) => void = () => {};
+  /** Told about things that other services may want to hear of. */
+  happened: (event: 'created' | 'changed' | 'comment' | 'suggestion' | 'due', page: string, who: string, via: string, text?: string) => void = () => {};
+  private name(id: string | null) { return (id && this.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', id)?.name) || 'Someone'; }
 
   constructor(private db: Db, private access: Access, private live: Live) {
     live.onSaved = (id, body, by, opts) => this.saved(id, body, by, opts);
@@ -59,6 +62,9 @@ export class Pages {
       stamps: this.db.all<any>(`SELECT s.at, ${PERSON('s', 'user_id')} who FROM stamps s WHERE page_id = ? ORDER BY id DESC LIMIT 6`, id).map((s) => ({ at: s.at, who: person(s.who) })),
       tags: this.db.all<{ tag: string }>('SELECT tag FROM tags WHERE page_id = ? ORDER BY tag', id).map((t) => t.tag),
       starred: !!this.db.get('SELECT 1 FROM stars WHERE user_id = ? AND page_id = ?', actor.user.id, id),
+      following: !!this.db.get('SELECT 1 FROM follows WHERE user_id = ? AND page_id = ?', actor.user.id, id),
+      seenBy: this.db.get<{ c: number }>('SELECT count(*) c FROM visits WHERE page_id = ?', id)!.c,
+      files: this.db.all<any>('SELECT id, name, size, created_at at FROM files WHERE page_id = ? ORDER BY created_at DESC LIMIT 200', id),
       linkedFrom: this.linkedFrom(actor, p), links: this.wikiLinks(actor, p),
       editing: this.live.editors(id),
       openComments: this.db.get<{ c: number }>('SELECT count(*) c FROM comments WHERE page_id = ? AND thread_id IS NULL AND resolved = 0', id)!.c,
@@ -121,11 +127,67 @@ export class Pages {
     } else {
       rows = this.db.all(`SELECT ${fields} FROM pages p JOIN spaces s ON s.id = p.space_id WHERE ${where.join(' AND ')} ORDER BY ${words.length ? `${order}, ` : ''}p.updated_at DESC LIMIT ${limit}`, ...args, ...(words.length ? [text, text, text] : []));
     }
+    if (text.length >= 3 && !opts.tag && rows.length < limit) {
+      // Pages that hold a file with this name, such as "budget.xlsx".
+      const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+      const seen = new Set(rows.map((r) => r.id));
+      rows.push(...this.db.all<any>(`SELECT ${fields}, f.name file FROM files f JOIN pages p ON p.id = f.page_id JOIN spaces s ON s.id = p.space_id WHERE f.name LIKE ? ESCAPE '\\' AND p.space_id IN (${marks(allowed.length)}) AND p.trashed_at IS NULL GROUP BY p.id LIMIT ${limit - rows.length}`, like, ...allowed).filter((r) => !seen.has(r.id)));
+    }
     return rows.map((r) => ({
+      file: (r.file ?? '') as string,
       id: r.id as string, title: r.title as string, icon: r.icon as string, space: { id: r.space_id, name: r.space_name, icon: r.space_icon },
       above: this.above(r).map((a) => a.title), updatedAt: r.updated_at as number,
       titleMarks: ranges(r.title, words), hit: snippet(r.body, words) as Hit,
     }));
+  }
+
+  /** Pages that bear on a question, best first, with the parts that matter. Any word may match, unlike in search. */
+  related(actor: Actor, question: string, limit: number) {
+    const allowed = [...this.access.spaces(actor.user).keys()];
+    const pieces = new Set<string>();
+    for (const w of question.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+      const letters = [...w];
+      if (/^[a-z0-9]+$/.test(w)) { if (letters.length >= 4 && !COMMON.has(w)) pieces.add(w.length > 5 ? w.replace(/(ing|ed|es|s)$/, '') : w); } else for (let i = 0; i + 3 <= letters.length; i++) pieces.add(letters.slice(i, i + 3).join(''));
+    }
+    if (!allowed.length || !pieces.size) return [];
+    const words = [...pieces].slice(0, 60);
+    const rows = this.db.all<any>(`SELECT p.id, p.title, p.icon, p.body, p.review_days, p.checked_at, p.created_at, s.name space FROM pages_fts f JOIN pages p ON p.n = f.rowid JOIN spaces s ON s.id = p.space_id
+      WHERE pages_fts MATCH ? AND p.trashed_at IS NULL AND p.is_template = 0 AND p.space_id IN (${marks(allowed.length)}) ORDER BY bm25(pages_fts, 6.0, 1.0) LIMIT ${limit}`, words.map((w) => `"${w}"`).join(' OR '), ...allowed);
+    return rows.map((r) => ({ id: r.id as string, title: r.title as string, icon: r.icon as string, space: r.space as string, due: freshness(r).state === 'due', text: excerpt(r.body, words, 3500) }));
+  }
+
+  /** A page and everything under it, in reading order, for printing and presenting. */
+  branch(actor: Actor, id: string, below: boolean) {
+    const top = this.access.page(actor, id);
+    const out: { id: string; title: string; icon: string; depth: number; body: string; links: Record<string, string | null> }[] = [];
+    const walk = (p: any, depth: number) => {
+      if (out.length >= 500) return;
+      out.push({ id: p.id, title: p.title, icon: p.icon, depth, body: this.live.text(p.id), links: this.wikiLinks(actor, p) });
+      if (below) for (const c of this.db.all<any>('SELECT id, title, icon, space_id FROM pages WHERE parent_id = ? AND trashed_at IS NULL ORDER BY position, n', p.id)) walk(c, depth + 1);
+    };
+    walk(top, 0);
+    return { space: this.db.get<any>('SELECT name FROM spaces WHERE id = ?', top.space_id)!.name, updatedAt: top.updated_at, pages: out };
+  }
+
+  /** Every page in a space and the links between them. */
+  map(actor: Actor, spaceId: string) {
+    this.access.needSpace(actor, spaceId, 1);
+    const pages = this.db.all<any>('SELECT id, title, icon, parent_id parent FROM pages WHERE space_id = ? AND trashed_at IS NULL ORDER BY n LIMIT 1500', spaceId);
+    const links = this.db.all<any>(`SELECT DISTINCT l.from_id a, coalesce(l.to_id, t.id) b FROM links l JOIN pages p ON p.id = l.from_id LEFT JOIN pages t ON l.to_id IS NULL AND t.title = l.to_title COLLATE NOCASE AND t.space_id = p.space_id AND t.trashed_at IS NULL
+      WHERE p.space_id = ? AND p.trashed_at IS NULL`, spaceId).filter((l) => l.b);
+    const here = new Set(pages.map((p) => p.id));
+    return { pages, links: links.filter((l) => here.has(l.b) && l.a !== l.b) };
+  }
+
+  /** What one person has been working on, limited to pages the reader may open. */
+  person(actor: Actor, userId: string) {
+    const them = this.db.get<any>('SELECT id, name, color, role, created_at at FROM users WHERE id = ?', userId);
+    if (!them) throw notFound('That person');
+    const spaces = [...this.access.spaces(actor.user).keys()];
+    if (actor.user.role === 'guest' && userId !== actor.user.id && !spaces.some((s) => this.canSee(userId, s))) throw notFound('That person');
+    const pages = !spaces.length ? [] : this.db.all<any>(`SELECT p.id, p.title, p.icon, s.name space, max(r.saved_at) at FROM revisions r JOIN pages p ON p.id = r.page_id JOIN spaces s ON s.id = p.space_id WHERE r.user_id = ? AND p.trashed_at IS NULL AND p.space_id IN (${marks(spaces.length)}) GROUP BY p.id ORDER BY at DESC LIMIT 20`, userId, ...spaces);
+    const days = !spaces.length ? [] : this.db.all<any>(`SELECT r.saved_at / 86400000 day, count(*) c FROM revisions r JOIN pages p ON p.id = r.page_id WHERE r.user_id = ? AND r.saved_at > ? AND p.space_id IN (${marks(spaces.length)}) GROUP BY day`, userId, Date.now() - 366 * 86_400_000, ...spaces);
+    return { ...them, pages, days, looksAfter: this.list(actor, 'p.trashed_at IS NULL AND p.owner_id = ?', [userId], 'p.title', 50) };
   }
 
   recent(actor: Actor, limit = 12) {
@@ -183,6 +245,7 @@ export class Pages {
       this.index(id, body);
     });
     this.emit({ type: 'tree', space: input.space });
+    this.happened('created', id, actor.user.name, actor.via);
     return id;
   }
 
@@ -196,16 +259,23 @@ export class Pages {
     const page = this.db.get<{ title: string; space_id: string }>('SELECT title, space_id FROM pages WHERE id = ?', id)!;
     this.db.run('UPDATE pages SET body = ?, updated_at = ?, updated_by = ?, updated_via = ? WHERE id = ?', body, now, by.userId, by.via, id);
     this.index(id, body);
-    this.remember(id, page.title, body, by, opts, now);
+    const fresh = this.remember(id, page.title, body, by, opts, now);
     this.emit({ type: 'page', space: page.space_id, page: id });
+    this.happened('changed', id, this.name(by.userId), by.via);
+    if (fresh) for (const f of this.db.all<{ user_id: string }>('SELECT user_id FROM follows WHERE page_id = ? AND user_id <> ?', id, by.userId)) {
+      const waiting = this.db.get("SELECT 1 FROM notices WHERE user_id = ? AND page_id = ? AND kind = 'changed' AND read = 0", f.user_id, id);
+      if (!waiting && this.canSee(f.user_id, page.space_id)) this.tell(f.user_id, 'changed', id, by.userId);
+    }
   }
 
-  private remember(id: string, title: string, body: string, by: { userId: string; via: string }, opts: { newRevision: boolean; note: string }, now: number) {
+  private remember(id: string, title: string, body: string, by: { userId: string; via: string }, opts: { newRevision: boolean; note: string }, now: number): boolean {
     const last = this.db.get<any>('SELECT id, user_id, via, note, saved_at, started_at FROM revisions WHERE page_id = ? ORDER BY id DESC LIMIT 1', id);
     if (last && !opts.newRevision && !last.note && last.user_id === by.userId && last.via === by.via && now - last.saved_at < SESSION && now - last.started_at < 6 * SESSION) {
       this.db.run('UPDATE revisions SET title = ?, body = ?, saved_at = ? WHERE id = ?', title, body, now, last.id);
+      return false;
     } else {
       this.db.run('INSERT INTO revisions (page_id, title, body, user_id, via, note, started_at, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, title, body, by.userId, by.via, opts.note, now, now);
+      return true;
     }
   }
 
@@ -374,6 +444,7 @@ export class Pages {
     if (page) {
       this.emit({ type: 'page', space, page: page.id });
       if (page.owner_id && page.owner_id !== actor.user.id) this.tell(page.owner_id, 'suggestion', page.id, actor.user.id);
+      this.happened('suggestion', page.id, actor.user.name, actor.via, input.note ?? '');
     }
     this.emit({ type: 'suggestions', space });
     return id;
@@ -409,7 +480,10 @@ export class Pages {
   comments(actor: Actor, pageId: string) {
     this.access.page(actor, pageId);
     return this.db.all<any>(`SELECT c.id, c.thread_id thread, c.body, c.quote, c.resolved, c.created_at at, c.edited_at edited, ${PERSON('c', 'user_id')} who FROM comments c WHERE page_id = ? ORDER BY created_at, rowid`, pageId)
-      .map((c) => ({ ...c, resolved: !!c.resolved, who: person(c.who) }));
+      .map((c) => ({
+        ...c, resolved: !!c.resolved, who: person(c.who),
+        reactions: this.db.all<any>('SELECT r.emoji, count(*) count, max(r.user_id = ?) mine, group_concat(u.name, \', \') names FROM reactions r JOIN users u ON u.id = r.user_id WHERE r.comment_id = ? GROUP BY r.emoji ORDER BY min(r.rowid)', actor.user.id, c.id).map((r) => ({ ...r, mine: !!r.mine })),
+      }));
   }
   comment(actor: Actor, pageId: string, input: { body: unknown; quote?: string; thread?: string | null }): string {
     const page = this.access.page(actor, pageId);
@@ -424,7 +498,17 @@ export class Pages {
     if (input.thread) for (const c of this.db.all<{ user_id: string }>('SELECT DISTINCT user_id FROM comments WHERE id = ? OR thread_id = ?', input.thread, input.thread)) tell(c.user_id, 'reply');
     tell(page.owner_id ?? page.created_by, 'comment');
     this.emit({ type: 'comments', space: page.space_id, page: pageId });
+    this.happened('comment', pageId, actor.user.name, actor.via, body);
     return id;
+  }
+  react(actor: Actor, id: string, emoji: unknown, on: boolean) {
+    const c = this.db.get<{ page_id: string }>('SELECT page_id FROM comments WHERE id = ?', id);
+    if (!c) throw notFound('That comment');
+    const page = this.access.page(actor, c.page_id);
+    if (actor.scope !== 'full') throw new Fail(403, 'Access keys cannot change comments.');
+    if (typeof emoji !== 'string' || !/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]{0,10}$/u.test(emoji)) throw new Fail(400, 'Choose an emoji.');
+    if (on) this.db.run('INSERT OR IGNORE INTO reactions VALUES (?, ?, ?)', id, actor.user.id, emoji); else this.db.run('DELETE FROM reactions WHERE comment_id = ? AND user_id = ? AND emoji = ?', id, actor.user.id, emoji);
+    this.emit({ type: 'comments', space: page.space_id, page: c.page_id });
   }
   changeComment(actor: Actor, id: string, input: { body?: unknown; resolved?: boolean } | null) {
     const c = this.db.get<any>('SELECT id, page_id, user_id, thread_id FROM comments WHERE id = ?', id);
@@ -456,16 +540,30 @@ export class Pages {
   notices(user: User) {
     const spaces = [...this.access.spaces(user).keys()];
     if (!spaces.length) return [];
-    return this.db.all<any>(`SELECT n.id, n.kind, n.at, n.read, p.id page, p.title, p.icon, ${PERSON('n', 'actor_id')} who FROM notices n JOIN pages p ON p.id = n.page_id
+    return this.db.all<any>(`SELECT n.id, n.kind, n.at, n.read, n.mailed, p.id page, p.title, p.icon, ${PERSON('n', 'actor_id')} who FROM notices n JOIN pages p ON p.id = n.page_id
       WHERE n.user_id = ? AND p.trashed_at IS NULL AND p.space_id IN (${marks(spaces.length)}) ORDER BY n.id DESC LIMIT 50`, user.id, ...spaces).map((n) => ({ ...n, read: !!n.read, who: person(n.who) }));
   }
   /** Tells page owners, once per round, when a page is overdue for a check. */
   remind() {
     for (const p of this.db.all<any>('SELECT id, owner_id, space_id FROM pages WHERE trashed_at IS NULL AND owner_id IS NOT NULL AND review_days IS NOT NULL AND reminded_at IS NULL AND coalesce(checked_at, created_at) + review_days * 86400000 < ?', Date.now())) {
       this.db.run('UPDATE pages SET reminded_at = ? WHERE id = ?', Date.now(), p.id);
+      this.happened('due', p.id, '', 'web');
       if (this.canSee(p.owner_id, p.space_id)) this.tell(p.owner_id, 'due', p.id, null);
     }
   }
+}
+
+const COMMON = new Set('about above after again also been before being below between both cannot come could does doing done down each find from have having here into just know like made make many more most much must need only other over same should some such take tell than that their them then there these they this those through under until very want were what when where which while will with would your'.split(' '));
+
+/** The parts of a long page that hold the most of these words, in their original order. */
+export function excerpt(body: string, words: string[], max: number): string {
+  if (body.length <= max) return body;
+  const parts = body.split(/\n(?=#{1,6} |\n)/).flatMap((p) => p.match(/[\s\S]{1,900}/g) ?? []);
+  const scored = parts.map((text, i) => { const low = text.toLowerCase(); return { text, i, score: words.reduce((n, w) => n + (low.includes(w) ? 1 : 0), 0) + (i === 0 ? 0.5 : 0) }; });
+  const pick: typeof scored = [];
+  let size = 0;
+  for (const p of [...scored].sort((a, b) => b.score - a.score || a.i - b.i)) { if (size + p.text.length > max) continue; pick.push(p); size += p.text.length; }
+  return pick.sort((a, b) => a.i - b.i).map((p, n) => (n && p.i !== pick[n - 1]!.i + 1 ? `[…]\n${p.text}` : p.text)).join('\n');
 }
 
 export function cleanTitle(v: unknown): string {

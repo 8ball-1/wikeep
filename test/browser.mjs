@@ -1,7 +1,9 @@
 // Runs the finished build in a real browser, as two people. Needs Chromium: set CHROMIUM=/path or install Google Chrome.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -19,11 +21,12 @@ const person = async (opts = {}) => {
   const ctx = await browser.newContext({ viewport: { width: 1380, height: 860 }, ...opts });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => problems.push(`error: ${e.stack ?? e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !/401|404|409|ERR_CONNECTION|ERR_NETWORK|WebSocket|ERR_EMPTY|ERR_INCOMPLETE_CHUNKED/.test(m.text())) problems.push(`console: ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|404|409|ERR_CONNECTION|ERR_NETWORK|WebSocket|ERR_EMPTY|ERR_INCOMPLETE_CHUNKED|unload is not allowed/.test(m.text())) problems.push(`console: ${m.text()}`); });
   return page;
 };
 const shot = async (page, name) => { if (shots) { await page.waitForTimeout(350); await page.screenshot({ path: join(shots, `${name}.png`) }); } };
 const steps = [];
+const others = [];
 const step = async (name, fn) => { const t = Date.now(); await fn(); steps.push(name); console.log(`  ok  ${name} (${Date.now() - t} ms)`); };
 
 try {
@@ -79,7 +82,7 @@ try {
   const mia = await person();
   await step('invites a second person', async () => {
     await olga.goto(`${base}/settings/people`);
-    await olga.getByRole('button', { name: 'Create invite link' }).click();
+    await olga.getByRole('button', { name: 'Create invite' }).click();
     const invite = await olga.getByLabel('Text to copy').inputValue();
     await mia.goto(invite);
     await mia.getByLabel('Your name').fill('Mia Tanaka');
@@ -224,6 +227,172 @@ try {
     await side.locator('.leaf', { hasText: 'Working with AI' }).dragTo(side.locator('.leaf', { hasText: 'Writing a page' }), { targetPosition: { x: 80, y: 20 } });
     await side.locator('li li .leaf', { hasText: 'Working with AI' }).waitFor();
   });
+  // A stand-in for a chat app, and for a service that writes answers.
+  const said = [];
+  const outside = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    if (req.url === '/chat') { said.push(JSON.parse(body)); res.end('ok'); return; }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const w of ['Run all the tests on the release branch ', '[1], then write ', 'the **changelog**.']) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: w } }] })}\n\n`);
+    res.end('data: [DONE]\n\n');
+  });
+  others.push(outside);
+  await new Promise((r) => outside.listen(4698, r));
+  const send = (path, body, method = 'POST') => olga.evaluate(async ([p, b, m]) => { const r = await fetch(`/api${p}`, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return r.json(); }, [path, body, method]);
+  const make = (title, body) => olga.evaluate(async ([t, b]) => { const post = (p, x) => fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }).then((r) => r.json()); const space = (await fetch('/api/me').then((r) => r.json())).spaces[0].id; return (await post('/api/pages', { space, title: t, body: b })).id; }, [title, body]);
+
+  await step('changes settings, and tells a chat app about a new page', async () => {
+    for (const [tab, name] of [['wiki', 'At a glance'], ['chat', 'Send news to chat'], ['signin', 'Single sign-on'], ['extras', 'Ask the wiki'], ['people', 'Groups']]) {
+      await olga.goto(`${base}/settings/${tab}`);
+      await olga.getByRole('heading', { name, exact: true }).waitFor();
+      if (shots) { await olga.waitForTimeout(300); const h = await olga.evaluate(() => document.querySelector('.main .sheet').scrollHeight); await olga.setViewportSize({ width: 1380, height: Math.min(3200, h + 60) }); await shot(olga, `settings-${tab}`); await olga.setViewportSize({ width: 1380, height: 860 }); }
+    }
+    await olga.goto(`${base}/settings/extras`);
+    await olga.getByLabel('Service address').fill('http://localhost:4698/v1');
+    await olga.getByLabel('Model').fill('test-model');
+    await olga.getByRole('button', { name: 'Save' }).first().click();
+    await olga.locator('.side').getByRole('link', { name: 'Ask' }).waitFor();
+    await olga.goto(`${base}/settings/chat`);
+    await olga.getByLabel('Where').selectOption({ label: 'Mattermost' });
+    await olga.getByLabel('Name').fill('#docs');
+    await olga.getByLabel('Webhook address').fill('http://localhost:4698/chat');
+    await olga.getByRole('button', { name: 'Add', exact: true }).click();
+    await olga.locator('.row', { hasText: '#docs' }).waitFor();
+    await olga.getByRole('button', { name: 'Test' }).click();
+    await wait(() => said.some((m) => /Olga Moreau/.test(m.text)), 'chat message');
+    await olga.goto(`${base}/settings/people`);
+    await olga.getByLabel('Group name').fill('Finance');
+    await olga.getByRole('button', { name: 'Create group' }).click();
+    await olga.getByLabel('Add someone to Finance').selectOption({ label: 'Mia Tanaka' });
+    await olga.locator('.chips .tag', { hasText: 'Mia Tanaka' }).waitFor();
+  });
+  await step('answers a question from the pages', async () => {
+    await olga.goto(`${base}/ask`);
+    await olga.getByLabel('Your question').fill('What do I do before a release?');
+    await olga.getByLabel('Your question').press('Enter');
+    await olga.locator('.ask .prose strong', { hasText: 'changelog' }).waitFor();
+    await olga.locator('.cited a').first().waitFor();
+    await shot(olga, 'ask');
+  });
+  let rich;
+  await step('draws charts, boards and tables with plugins', async () => {
+    rich = await make('Spring launch', ['What we ship in April.', '', '---', '', '## Sign-ups', '', '```chart', 'type: bar', 'January: 120', 'February: 180', 'March: 260', '```', '', '---', '', '## Who does what', '', '```board', '# To do', '- Write the emails @Mia', '- Book the room', '# Doing', '- Record the demo', '# Done', '- [x] Pick the date', '```', '', '---', '', '## Costs', '', '```csv', 'Item,Cost', 'Room,450', 'Food,300', '```', '', '```mermaid', 'flowchart LR', '  Plan --> Build --> Launch', '```'].join('\n'));
+    await olga.goto(`${base}/p/${rich}`);
+    await olga.locator('.plugin-block svg').first().waitFor();
+    await olga.locator('.mermaid-box svg').waitFor();
+    await olga.getByText('Record the demo').waitFor();
+    await olga.locator('.plugin-block td', { hasText: '450' }).waitFor();
+    if (shots) { await olga.setViewportSize({ width: 1380, height: 1900 }); await shot(olga, 'plugins'); await olga.setViewportSize({ width: 1380, height: 860 }); }
+  });
+  await step('shows a page as slides', async () => {
+    await olga.goto(`${base}/present/${rich}`);
+    await olga.locator('.present.only-title').waitFor();
+    await shot(olga, 'slide-1');
+    await olga.keyboard.press('ArrowRight');
+    await olga.keyboard.press('ArrowRight');
+    await olga.locator('.slide .plugin-block svg').waitFor();
+    await olga.getByText('3 / 5').waitFor();
+    await shot(olga, 'slide-3');
+    await olga.keyboard.press('Escape');
+    await olga.getByRole('heading', { name: 'Spring launch' }).first().waitFor();
+  });
+  await step('makes a PDF of a page and the pages inside it', async () => {
+    const inside = await make('Room plan', 'Chairs in rows.\n\nBack to [the launch](/p/' + rich + ').');
+    await send(`/pages/${inside}/move`, { space: await olga.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.spaces[0].id)), parent: rich });
+    await olga.goto(`${base}/print/${rich}?below`);
+    await wait(() => olga.evaluate(() => document.documentElement.dataset.ready === '1'), 'ready to print', 20_000);
+    assert.equal(await olga.locator('.print article').count(), 2);
+    const pdf = await olga.pdf({ preferCSSPageSize: true, format: 'A4', printBackground: true });
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+    if (shots) writeFileSync(join(shots, 'page.pdf'), pdf);
+  });
+  await step('draws a picture, and changes it later', async () => {
+    await olga.goto(`${base}/p/${rich}?edit`);
+    const draw = async () => {
+      await olga.locator('.draw canvas.interactive').waitFor({ timeout: 20_000 });
+      await olga.waitForTimeout(400);
+      await olga.keyboard.press('r');
+      const b = await olga.locator('.draw canvas.interactive').boundingBox();
+      const n = await olga.evaluate(() => (window.drawn = (window.drawn ?? 0) + 1));
+      await olga.mouse.move(b.x + 300 * n, b.y + 250);
+      await olga.mouse.down();
+      await olga.mouse.move(b.x + 300 * n + 200, b.y + 380, { steps: 6 });
+      await olga.mouse.up();
+      await shot(olga, `drawing-${n}`);
+      await olga.locator('.draw-bar').getByRole('button', { name: 'Done' }).click();
+      await olga.locator('.draw').waitFor({ state: 'detached' });
+    };
+    await olga.locator('.cm-content').click();
+    await olga.keyboard.press('Control+End');
+    await olga.keyboard.type('\n\n/draw');
+    await olga.locator('.cm-tooltip-autocomplete li', { hasText: 'Drawing' }).waitFor();
+    await olga.waitForTimeout(150);
+    await olga.keyboard.press('Enter');
+    await draw();
+    await olga.locator('.cm-drawing img').waitFor();
+    const first = await olga.locator('.cm-drawing img').getAttribute('src');
+    await olga.locator('.cm-drawing').hover();
+    await olga.getByRole('button', { name: 'Edit drawing' }).click({ force: true });
+    await draw();
+    await wait(async () => (await olga.locator('.cm-drawing img').getAttribute('src')) !== first, 'new drawing');
+    await olga.locator('.status.saved').waitFor();
+    const svg = await olga.evaluate(() => fetch(document.querySelector('.cm-drawing img').src).then((r) => r.text()));
+    assert.equal((svg.match(/<rect|<path/g) ?? []).length >= 2, true);
+  });
+  await step('shows the map of links, a person, and who reacted', async () => {
+    const space = await olga.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.spaces[0].id));
+    await olga.goto(`${base}/map/${space}`);
+    await olga.locator('.map canvas').waitFor();
+    await olga.waitForTimeout(1500);
+    await shot(olga, 'map');
+    await mia.goto(`${base}${url}`);
+    await mia.getByRole('button', { name: /Comments/ }).first().click();
+    await mia.getByRole('button', { name: 'Add a reaction' }).first().click();
+    await mia.getByRole('button', { name: '🎉' }).click();
+    await mia.locator('.reactions button.mine', { hasText: '🎉 1' }).waitFor();
+    await shot(mia, 'reaction');
+    await mia.goto(`${base}/`);
+    const who = await olga.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.user.id));
+    await olga.goto(`${base}/person/${who}`);
+    await olga.getByRole('heading', { name: 'Olga Moreau' }).waitFor();
+    await shot(olga, 'person');
+  });
+  await step('brings in a web page file', async () => {
+    const space = await olga.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.spaces[0].id));
+    await olga.goto(`${base}/space/${space}`);
+    await olga.locator('input[type=file][multiple]').setInputFiles({ name: 'Old intranet.html', mimeType: 'text/html', buffer: Buffer.from('<html><head><title>Office map</title></head><body><h1>Office map</h1><table><tr><td>Floor</td><td>Team</td></tr><tr><td>1</td><td>Sales</td></tr></table><script>window.bad=1</script></body></html>') });
+    await olga.locator('.side').getByRole('link', { name: 'Office map' }).waitFor();
+    await shot(olga, 'space');
+  });
+  await step('signs in with a second step', async () => {
+    await mia.goto(`${base}/settings`);
+    await shot(mia, 'settings-you');
+    await mia.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await mia.locator('.qr svg').waitFor();
+    await shot(mia, 'two-step');
+    const key = await mia.getByLabel('Text to copy').inputValue();
+    const code = (step = 0) => {
+      const bits = [...key.replace(/\s/g, '')].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+      const secret = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+      const n = Buffer.alloc(8);
+      n.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + step));
+      const h = createHmac('sha1', secret).update(n).digest();
+      return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
+    };
+    await mia.getByLabel('Code from the app').fill(code());
+    await mia.getByLabel('Current password').last().fill('correct horse battery');
+    await mia.locator('.dialog').getByRole('button', { name: 'Turn on' }).click();
+    const [recovery] = (await mia.locator('.codes').innerText()).split('\n');
+    await mia.getByRole('button', { name: 'Sign out' }).click();
+    await mia.getByLabel('Email').fill('mia@example.com');
+    await mia.getByLabel('Password').fill('correct horse battery');
+    await mia.getByRole('button', { name: 'Sign in' }).click();
+    await shot(mia, 'code');
+    await mia.getByLabel('Code from your authenticator app').fill(recovery);
+    await mia.getByRole('button', { name: 'Sign in' }).click();
+    await mia.getByRole('heading', { name: /Everything Northwind/ }).waitFor();
+  });
   await step('works on a phone, and in the dark', async () => {
     const state = await olga.context().storageState();
     const phone = await person({ viewport: { width: 390, height: 844 }, storageState: state, colorScheme: 'dark', hasTouch: true, isMobile: true });
@@ -251,6 +420,7 @@ try {
   if (shots) for (const [n, c] of browser.contexts().entries()) await c.pages()[0]?.screenshot({ path: join(shots, `fail-${n}.png`) }).catch(() => {});
   process.exitCode = 1;
 } finally {
+  others.forEach((o) => { o.closeAllConnections(); o.close(); });
   await browser.close();
   server.kill('SIGTERM');
   await new Promise((r) => server.once('exit', r));

@@ -22,7 +22,8 @@ describe('getting in', () => {
   });
   it('keeps everyone else out', async () => {
     for (const p of ['/home', '/people', `/spaces/${w.team}/tree`, '/search?q=page', '/stream', '/activity', '/keys']) assert.equal((await w.nobody.get(p)).status, 401, p);
-    assert.deepEqual((await w.nobody.get('/me')).data, { team: 'Test', signedOut: true });
+    const { plugins: _p, ...me } = (await w.nobody.get('/me')).data;
+    assert.deepEqual(me, { team: 'Test', signedOut: true, ways: [], passwords: true, directory: false, canReset: false, css: '' });
   });
   it('gives the same answer for a wrong password and an unknown email', async () => {
     const a = await w.nobody.post('/login', { email: 'olga@example.com', password: 'wrong wrong wrong' });

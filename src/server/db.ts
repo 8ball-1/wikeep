@@ -113,6 +113,31 @@ const MIGRATIONS = [
     INSERT INTO pages_fts(rowid, title, body) VALUES (new.n, new.title, new.body);
   END;
   `,
+  `
+  ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT '';
+  ALTER TABLE users ADD COLUMN email_notices INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE users ADD COLUMN totp TEXT;
+  ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE recovery_codes (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, hash TEXT NOT NULL, PRIMARY KEY (user_id, hash));
+  CREATE TABLE identities (provider TEXT NOT NULL, subject TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY (provider, subject));
+  CREATE TABLE resets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
+
+  CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at INTEGER NOT NULL);
+  CREATE TABLE group_members (group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (group_id, user_id));
+  CREATE TABLE space_groups (space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('view','edit','manage')), PRIMARY KEY (space_id, group_id));
+
+  CREATE TABLE follows (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, PRIMARY KEY (user_id, page_id));
+  CREATE TABLE reactions (comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, PRIMARY KEY (comment_id, user_id, emoji));
+  ALTER TABLE notices ADD COLUMN mailed INTEGER NOT NULL DEFAULT 0;
+  UPDATE notices SET mailed = 1;
+
+  CREATE TABLE hooks (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('slack','mattermost','discord','teams','webhook')), name TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL DEFAULT '',
+    space_id TEXT REFERENCES spaces(id) ON DELETE CASCADE, events TEXT NOT NULL, last_at INTEGER, last_result TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+  );
+  CREATE TABLE outbox (id INTEGER PRIMARY KEY, hook_id TEXT NOT NULL REFERENCES hooks(id) ON DELETE CASCADE, event TEXT NOT NULL, due_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
+  `,
 ];
 
 export type Row = Record<string, any>;
@@ -160,6 +185,7 @@ export class Db {
   }
 
   setting(key: string): string | undefined { return this.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)?.value; }
+  json<T>(key: string, fallback: T): T { const v = this.setting(key); return v === undefined ? fallback : { ...fallback, ...JSON.parse(v) }; }
   setSetting(key: string, value: string) { this.run('INSERT INTO settings VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value); }
   close() { this.raw.close(); }
 }

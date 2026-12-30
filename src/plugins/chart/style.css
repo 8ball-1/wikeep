@@ -1,0 +1,6 @@
+.plugin-chart { --chart-1: #151515; --chart-2: #336789; --chart-3: #d98a3d; --chart-4: #4f9a6f; --chart-5: #7a6bb0; --chart-6: #b9504a; margin: 0 0 1em; padding: 16px 18px; border: 1px solid var(--line); border-radius: 8px; }
+:root[data-theme=dark] .plugin-chart { --chart-1: #f0efec; --chart-2: #7fb2d6; --chart-3: #ffc48a; --chart-4: #8fd0a6; --chart-5: #b9addf; --chart-6: #ee8f88; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .plugin-chart { --chart-1: #f0efec; --chart-2: #7fb2d6; --chart-3: #ffc48a; --chart-4: #8fd0a6; --chart-5: #b9addf; --chart-6: #ee8f88; } }
+.plugin-chart svg { display: block; width: 100%; height: auto; }
+.chart-title { margin: 0 0 8px !important; font-weight: 500; letter-spacing: -.02em; } .chart-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 10px !important; font-size: 14px; } .chart-key span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; background: var(--c); }
+.chart-grid { stroke: var(--line); stroke-width: 1; } .chart-tick { fill: var(--dim); font-size: 12px; } .chart-label { fill: var(--ink); font-size: 14px; } .chart-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; } .chart-slice { stroke: var(--page); stroke-width: 2; }

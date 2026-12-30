@@ -5,7 +5,8 @@ export interface Space { id: string; name: string; icon: string; about: string; 
 export interface Node { id: string; parent: string | null; title: string; icon: string; fresh: 'none' | 'ok' | 'soon' | 'due'; template: boolean }
 export interface Me {
   team: string; setup?: boolean; signedOut?: boolean; version: string; base: string; maxUpload: number;
-  user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; color: string }; spaces: Space[]; unread: number;
+  ways?: { id: string; name: string }[]; passwords?: boolean; directory?: boolean; canReset?: boolean; plugins: { id: string; hash: string; css: boolean }[]; css: string; canAsk: boolean; canMail: boolean;
+  user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; color: string; lang: string; emailNotices: boolean; twoStep: boolean; hasPassword: boolean }; spaces: Space[]; unread: number;
 }
 export interface Page {
   id: string; title: string; icon: string; body: string; space: { id: string; name: string; icon: string }; parent: string | null;
@@ -13,7 +14,7 @@ export interface Page {
   createdAt: number; createdBy: Person | null; updatedAt: number; updatedBy: Person | null; updatedVia: string;
   owner: Person | null; reviewDays: number | null; checkedAt: number | null; fresh: { state: Node['fresh']; dueAt: number | null };
   stamps: { at: number; who: Person | null }[]; tags: string[]; starred: boolean; linkedFrom: { id: string; title: string; icon: string }[];
-  links: Record<string, string | null>; editing: Person[]; openComments: number; openSuggestions: number;
+  links: Record<string, string | null>; editing: Person[]; following: boolean; seenBy: number; files: { id: string; name: string; size: number; at: number }[]; openComments: number; openSuggestions: number;
 }
 
 export class ApiError extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -26,11 +27,11 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
       headers: opts.body !== undefined ? { 'content-type': 'application/json' } : {},
       body: opts.raw ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
     });
-  } catch { throw new ApiError(0, 'Cannot reach the server. Check your connection, then try again.'); }
+  } catch { throw new ApiError(0, t('Cannot reach the server. Check your connection, then try again.')); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && state.me && !state.me.signedOut && !path.startsWith('/shared')) void loadMe();
-    throw new ApiError(res.status, data.error ?? 'Something went wrong. Try again.');
+    throw new ApiError(res.status, data.error ? t(data.error) : t('Something went wrong. Try again.'));
   }
   return data as T;
 }
@@ -72,7 +73,60 @@ export function go(path: string, replace = false) {
 }
 addEventListener('popstate', () => set({ path: location.pathname + location.search, dialog: null }));
 
-export async function loadMe() { const me = await api<Me>('/me'); set({ me }); return me; }
+export async function loadMe() {
+  const me = await api<Me>('/me');
+  await useLanguage(me.user?.lang || '');
+  set({ me });
+  void loadPlugins(me);
+  return me;
+}
+
+// ---------- languages ----------
+export const LANGUAGES: Record<string, string> = { en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', hi: 'हिन्दी', ja: '日本語', pt: 'Português', zh: '简体中文' };
+let words: Record<string, string> = {};
+export let language = 'en';
+const LOAD: Record<string, () => Promise<{ default: Record<string, string> }>> = {
+  de: () => import('./words/de.json'), es: () => import('./words/es.json'), fr: () => import('./words/fr.json'), hi: () => import('./words/hi.json'), ja: () => import('./words/ja.json'), pt: () => import('./words/pt.json'), zh: () => import('./words/zh.json'),
+};
+/** Uses the person's choice, or else the first language of their browser that we have. */
+export async function useLanguage(chosen: string) {
+  const want = [chosen, ...navigator.languages.map((l) => l.slice(0, 2).toLowerCase())].find((l) => l && l in LANGUAGES) ?? 'en';
+  if (want === language) return;
+  words = LOAD[want] ? (await LOAD[want]().catch(() => ({ default: {} }))).default : {};
+  language = want;
+  document.documentElement.lang = want === 'zh' ? 'zh-CN' : want;
+}
+/** Says something in the reader's language. {0}, {1} stand for the values that follow. */
+export function t(s: string, ...values: (string | number)[]): string {
+  const said = words[s] ?? s;
+  return values.length ? said.replace(/\{(\d)\}/g, (_, n) => String(values[Number(n)] ?? '')) : said;
+}
+/** Like t, but the values can be parts of the page, such as a link. */
+export function tx(s: string, ...parts: unknown[]): any[] { return (words[s] ?? s).split(/(\{\d\})/).map((p) => { const m = /^\{(\d)\}$/.exec(p); return m ? parts[Number(m[1])] : p; }); }
+/** Marks words kept in a list, so the translation check can find them. */
+export const msg = (s: string) => s;
+
+// ---------- plugins ----------
+export interface Block { title: string; detail?: string; sample: string; draw: (el: HTMLElement, text: string, info: { dark: boolean }) => void | Promise<void> }
+export const blocks = new Map<string, Block>();
+export const actions: { label: string; run: (page: { id: string; title: string; body: string }) => void }[] = [];
+const loaded = new Set<string>();
+export async function loadPlugins(me: { plugins?: { id: string; hash: string; css: boolean }[]; css?: string }) {
+  if (me.css && !document.querySelector(`link[href="/custom.css?v=${me.css}"]`)) { document.querySelectorAll('link[href^="/custom.css"]').forEach((l) => l.remove()); addSheet(`/custom.css?v=${me.css}`); }
+  let any = false;
+  for (const p of me.plugins ?? []) {
+    if (loaded.has(p.id)) continue;
+    loaded.add(p.id);
+    if (p.css) addSheet(`/plugins/${p.id}/style.css?v=${p.hash}`);
+    try {
+      const m = await import(/* @vite-ignore */ `/plugins/${p.id}/client.js?v=${p.hash}`);
+      m.default({ block: (name: string, b: Block) => blocks.set(name, b), action: (a: (typeof actions)[number]) => actions.push(a), toast: (text: string) => toast(text), get language() { return language; } });
+      any = true;
+    } catch (e) { console.error(`The plugin "${p.id}" did not start`, e); }
+  }
+  if (any) bump('plugins');
+}
+function addSheet(href: string) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.append(l); }
 export async function loadTree(space: string) {
   try { const t = await api<Node[]>(`/spaces/${space}/tree`); set({ trees: { ...state.trees, [space]: t } }); } catch { /* the space went away; the list of spaces reloads too */ }
 }
@@ -112,22 +166,23 @@ export function listen() {
 }
 
 // ---------- words ----------
-const rel = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 export function ago(at: number): string {
+  const rel = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
   const s = (at - Date.now()) / 1000;
   const a = Math.abs(s);
-  if (a < 45) return 'just now';
+  if (a < 45) return t('just now');
   if (a < 3600) return rel.format(Math.round(s / 60), 'minute');
   if (a < 86400) return rel.format(Math.round(s / 3600), 'hour');
   if (a < 86400 * 14) return rel.format(Math.round(s / 86400), 'day');
   return day(at);
 }
-export const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: new Date(at).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+export const day = (at: number) => new Date(at).toLocaleDateString(language, { day: 'numeric', month: 'short', year: new Date(at).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 export const stampDay = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
-export const exact = (at: number) => new Date(at).toLocaleString();
+export const exact = (at: number) => new Date(at).toLocaleString(language);
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const KEY = isMac ? '⌘' : 'Ctrl';
-export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many: string, ...more: string[]) => t(n === 1 ? one : many, n.toLocaleString(language), ...more);
+export const size = (b: number) => (b < 1000 ? `${b} B` : b < 1e6 ? `${Math.round(b / 1e3)} KB` : b < 1e9 ? `${(b / 1e6).toFixed(1)} MB` : `${(b / 1e9).toFixed(1)} GB`);
 export const pagePath = (p: { id: string; title: string }) => { const s = p.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60); return `/p/${p.id}${s ? `/${s}` : ''}`; };
 
 /** Keeps small conveniences between visits. Works without storage too. */
