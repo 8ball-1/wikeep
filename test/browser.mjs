@@ -135,6 +135,17 @@ try {
     await olga.locator('.stamp').waitFor();
     await shot(olga, 'stamped');
   });
+  await step('adds tags to a page', async () => {
+    await olga.getByRole('button', { name: 'Add tag' }).click();
+    await olga.getByLabel('New tag').fill('release');
+    await olga.getByLabel('New tag').press('Enter');
+    await olga.locator('.tags .tag', { hasText: '#release' }).waitFor();
+    await olga.getByRole('button', { name: 'Add tag' }).click();
+    await olga.getByLabel('New tag').fill('ops');
+    await olga.getByLabel('New tag').press('Enter');
+    await olga.locator('.tags .tag', { hasText: '#ops' }).waitFor();
+    assert.equal(await olga.locator('.tags .tag', { hasText: '#release' }).count(), 1);
+  });
   await step('comments on selected words', async () => {
     await mia.getByRole('button', { name: 'Done' }).click();
     await mia.locator('.prose p').first().dblclick();
