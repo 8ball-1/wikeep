@@ -288,6 +288,17 @@ try {
   const send = (path, body, method = 'POST') => olga.evaluate(async ([p, b, m]) => { const r = await fetch(`/api${p}`, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return r.json(); }, [path, body, method]);
   const make = (title, body) => olga.evaluate(async ([t, b]) => { const post = (p, x) => fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }).then((r) => r.json()); const space = (await fetch('/api/me').then((r) => r.json())).spaces[0].id; return (await post('/api/pages', { space, title: t, body: b })).id; }, [title, body]);
 
+  await step('makes a key that ends by itself, and shows when', async () => {
+    await olga.goto(`${base}/settings/ai`);
+    await olga.getByLabel('Name', { exact: true }).fill('For a month');
+    await olga.getByLabel('It stops working').selectOption({ label: 'After 30 days' });
+    await olga.getByRole('button', { name: 'Create key' }).click();
+    await olga.getByRole('button', { name: 'Done' }).click();
+    const day = await olga.evaluate(() => new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en', { day: 'numeric', month: 'short' }));
+    assert.match(await olga.locator('.row', { hasText: 'For a month' }).innerText(), new RegExp(`Ends .*${day}`));
+    assert.match(await olga.locator('.row', { hasText: 'Test' }).innerText(), /No end date/);
+    await shot(olga, 'keys');
+  });
   await step('changes settings, and tells a chat app about a new page', async () => {
     for (const [tab, name] of [['wiki', 'At a glance'], ['chat', 'Send news to chat'], ['signin', 'Single sign-on'], ['extras', 'Ask the wiki'], ['people', 'Groups'], ['health', 'Details']]) {
       await olga.goto(`${base}/settings/${tab}`);
