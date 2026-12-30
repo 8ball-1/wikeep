@@ -398,6 +398,18 @@ describe('files, public links, import and export', () => {
     for (const body of ['not a zip', zipSync({ 'a.txt': strToU8('x') }) as Uint8Array<ArrayBuffer>]) assert.equal((await w.owner.raw(`/api/spaces/${w.team}/import`, { method: 'POST', body })).status, 400);
     assert.equal(w.db.get<any>('SELECT count(*) c FROM pages').c, n);
   });
+  it('keeps the heading in an imported [[link]]', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Headings' })).data.id;
+    const links = ['[[Handbook#Holidays]]', '[[Handbook#Time off (paid)|time off]]', '[[Handbook]]', '[[Handbook#Leave#Größere Pausen]]', '[[Handbook#^a1b2c3]]', '[[Missing#Part]]'];
+    const zip = zipSync({ 'Handbook.md': strToU8('## Holidays'), 'Links.md': strToU8(links.join('\n')) });
+    await w.owner.raw(`/api/spaces/${space}/import`, { method: 'POST', body: zip as Uint8Array<ArrayBuffer> });
+    const tree = (await w.owner.get(`/spaces/${space}/tree`)).data;
+    const at = (t: string) => tree.find((n: any) => n.title === t).id;
+    const to = `/p/${at('Handbook')}`;
+    assert.deepEqual((await w.owner.get(`/pages/${at('Links')}`)).data.body.trim().split('\n'), [
+      `[Handbook](${to}#holidays)`, `[time off](${to}#time-off-paid)`, `[Handbook](${to})`, `[Handbook](${to}#größere-pausen)`, `[Handbook](${to})`, '[[Missing#Part]]',
+    ]);
+  });
   it('makes a backup that opens as a complete wiki', async () => {
     const p = await w.page(w.owner, { body: 'keep me' });
     const f = await (await upload(p, 'keep.txt', 'file text')).json();
