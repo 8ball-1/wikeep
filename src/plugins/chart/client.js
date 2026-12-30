@@ -8,6 +8,13 @@ const NS = 'http://www.w3.org/2000/svg';
 const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)'];
 const make = (tag, attrs = {}, text) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; return e; };
 
+/** The number in a value like "12 people", "-$5", "1 200 €" or "1e3". NaN if there is none, or more than one. */
+function number(v) {
+  if (!v.trim()) return 0;
+  const m = /([-+]?)[\s\p{Sc}]*(\d(?:[\s'’_]*\d)*(?:\.\d*)?|\.\d+)(e[-+]?\d+(?![\p{L}\d]))?/iu.exec(v);
+  if (!m || /(?<!\p{L})\d/u.test(v.slice(m.index + m[0].length))) return NaN;
+  return Number(m[1] + m[2].replace(/[\s'’_]/g, '') + (m[3] ?? ''));
+}
 function read(text) {
   const c = { type: 'bar', title: '', names: [], rows: [] };
   for (const line of text.split('\n')) {
@@ -17,10 +24,11 @@ function read(text) {
     if (key === 'type') c.type = m[2].toLowerCase();
     else if (key === 'title') c.title = m[2];
     else if (key === 'names') c.names = m[2].split(',').map((s) => s.trim());
-    else c.rows.push({ label: m[1], values: m[2].split(',').map((v) => Number(v.replace(/[^\d.eE+-]/g, ''))) });
+    else c.rows.push({ label: m[1], values: m[2].split(',').map(number), line: line.trim() });
   }
   if (!c.rows.length) throw new Error('Write one line for each label, like "Jan: 12".');
-  if (c.rows.some((r) => r.values.some((v) => !Number.isFinite(v)))) throw new Error('Every value must be a number.');
+  const bad = c.rows.find((r) => r.values.some((v) => !Number.isFinite(v)));
+  if (bad) throw new Error(`Every value must be a number. Check this line: "${bad.line}"`);
   if (!['bar', 'line', 'pie'].includes(c.type)) throw new Error('The type can be bar, line or pie.');
   return c;
 }
