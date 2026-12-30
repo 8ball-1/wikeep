@@ -153,8 +153,11 @@ export function createApp(db: Db, opts: Options) {
   const look = () => ({ plugins: plugins.active(), css: db.setting('css') ? sha(db.setting('css')!).slice(0, 8) : '' });
 
   // ---------- routes ----------
-  const routes: { method: string; test: RegExp; open: boolean; run: Handler }[] = [];
-  const on = (method: string, path: string, run: Handler, open = false) => routes.push({ method, test: new RegExp(`^${path.replace(/:\w+/g, '([A-Za-z0-9_-]+)')}$`), open, run });
+  // HEAD gets the answer of GET without the body. Not here, because asking for these does something
+  // (starts or ends a sign-in, remembers a visit, writes in the log) or gives an answer that never ends.
+  const GET_ONLY = new Set(['/api/sso/:id', '/api/sso/:id/back', '/api/pages/:id', '/api/spaces/:id/export', '/api/stream']);
+  const routes: { method: string; head: boolean; test: RegExp; open: boolean; run: Handler }[] = [];
+  const on = (method: string, path: string, run: Handler, open = false) => routes.push({ method, head: method === 'GET' && !GET_ONLY.has(path), test: new RegExp(`^${path.replace(/:\w+/g, '([A-Za-z0-9_-]+)')}$`), open, run });
   const anyone = (method: string, path: string, run: Handler) => on(method, path, run, true);
 
   anyone('GET', '/healthz', () => { db.get('SELECT 1'); return { ok: true }; });
@@ -811,6 +814,7 @@ export function createApp(db: Db, opts: Options) {
     if (c.req.headers['if-none-match'] === `"${id}"`) { c.res.writeHead(304).end(); return; }
     headers.etag = `"${id}"`;
     c.res.writeHead(200, { ...headers, 'content-length': f.size });
+    if (c.req.method === 'HEAD') { c.res.end(); return; }
     files.open(id).on('error', () => c.res.destroy()).pipe(c.res);
   };
   on('GET', '/files/:id/.*', (c) => { const f = files.info(c.p[0]!); if (!f) throw notFound('That file'); access.page(c.actor, f.page_id, 1, true); sendFile(c, f.id); });
@@ -873,12 +877,12 @@ export function createApp(db: Db, opts: Options) {
     try {
       if (method !== 'GET' && method !== 'HEAD' && !sameSite(req)) throw new Fail(403, 'That request came from another website.');
       for (const r of routes) {
-        if (r.method !== method) continue;
+        if (r.method !== method && !(method === 'HEAD' && r.head)) continue;
         const m = r.test.exec(url.pathname);
         if (!m) continue;
         const actor = r.open ? null : identify(req);
         if (!r.open && !actor) throw new Fail(401, 'Sign in to continue.');
-        if (actor?.scope === 'read' && method !== 'GET') throw new Fail(403, 'This access key can only read.');
+        if (actor?.scope === 'read' && method !== 'GET' && method !== 'HEAD') throw new Fail(403, 'This access key can only read.');
         const out = await r.run({ req, res, url, p: m.slice(1), actor: actor!, ip: ipOf(req), base: baseUrl(req) });
         if (!res.headersSent && !res.writableEnded) {
           const body = JSON.stringify(out ?? { ok: true });
