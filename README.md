@@ -149,10 +149,9 @@ This is version 0.2. It has a thorough test suite that runs on Windows, macOS, L
 
 Ideas, bug reports and changes are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Contributors
-
-- [uniqueoss](https://uniqueoss.com)
-- [KPhanindraReddy](https://github.com/KPhanindraReddy)
-- [Claude](https://claude.ai), the AI from Anthropic, which wrote code, tests and translations
+## License
 
 MIT license. It includes other people's open-source work, credited in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+
+<!-- CONTRIBUTORS:START -->
+<!-- CONTRIBUTORS:END -->
