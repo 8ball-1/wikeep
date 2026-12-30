@@ -3,7 +3,11 @@ import { Marked, type Tokens } from 'marked';
 import { blocks, msg, t } from './lib.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const withoutTags = (s: string): string => { const less = s.replace(/<[^>]+>/g, ''); return less === s ? s : withoutTags(less); };
+function withoutTags(s: string) {
+  let before: string;
+  do { before = s; s = s.replace(/<[^>]+>/g, ''); } while (s !== before);
+  return s;
+}
 export const headingId = (text: string) => withoutTags(text.toLowerCase()).replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
 
 const NOTES: Record<string, string> = { NOTE: msg('Note'), TIP: msg('Tip'), IMPORTANT: msg('Important'), WARNING: msg('Warning'), CAUTION: msg('Caution') };
