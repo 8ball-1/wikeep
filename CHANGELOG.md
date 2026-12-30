@@ -51,6 +51,7 @@
 - Mentioning @Samuel no longer tells Sam too
 - Search finds words of one or two letters quickly, which matters most in Chinese and Japanese
 - A tab that is still open after an update says so
+- Code in Go, Rust, Java, PHP, C++, and Bash has colors while you type
 
 ## 0.2.0
 
