@@ -187,6 +187,6 @@ export const pagePath = (p: { id: string; title: string }) => { const s = p.titl
 
 /** Keeps small conveniences between visits. Works without storage too. */
 export const keep = {
-  get<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(`qh:${key}`); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
-  set(key: string, value: unknown) { try { localStorage.setItem(`qh:${key}`, JSON.stringify(value)); } catch { /* private window */ } },
+  get<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(`wk:${key}`); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key: string, value: unknown) { try { localStorage.setItem(`wk:${key}`, JSON.stringify(value)); } catch { /* private window */ } },
 };

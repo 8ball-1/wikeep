@@ -1,10 +1,11 @@
-# Helping with Quillhouse
+# Helping with Wikeep
 
 ```
 npm install
 npm run dev        # rebuilds as you type; data goes in ./.data
 npm run check      # types
 npm test           # server, access rules, live editing, AI connection
+npm run test:python    # the Python package, which brings its own Node.js
 npm run test:browser   # the whole app in Chrome, as two people
 node words.mjs de  # sentences that still need translating into a language
 ```
@@ -21,7 +22,7 @@ node words.mjs de  # sentences that still need translating into a language
 | `src/server/signin.ts` | Single sign-on, company directory, two-step sign-in |
 | `src/server/outgoing.ts` | Email, chat apps, webhooks |
 | `src/server/ask.ts` | Answers from the wiki |
-| `src/plugins/` | The plugins that come with Quillhouse |
+| `src/plugins/` | The plugins that come with Wikeep |
 | `src/client/words/` | One file per language |
 | `src/client/` | The app people see |
 

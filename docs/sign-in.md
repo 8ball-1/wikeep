@@ -2,7 +2,7 @@
 
 People can always use an email address and a password. Everything below is optional, and only the owner can change it, in **Settings → Sign-in**.
 
-Before you start, check the address in **Settings → Wiki**, or start Quillhouse with `--url https://wiki.example.com`. Providers send people back to that address.
+Before you start, check the address in **Settings → Wiki**, or start Wikeep with `--url https://wiki.example.com`. Providers send people back to that address.
 
 ## Single sign-on
 
@@ -13,7 +13,7 @@ Before you start, check the address in **Settings → Wiki**, or start Quillhous
 | GitHub | An OAuth app | Not needed |
 | Okta, Keycloak, Authentik, Auth0, GitLab, Zitadel | A web app that uses OpenID Connect | Its issuer address |
 
-1. Add the provider in Quillhouse with its client ID and secret.
+1. Add the provider in Wikeep with its client ID and secret.
 2. Open it again and copy the return address. It looks like `https://wiki.example.com/api/sso/abc123/back`.
 3. Give that address to the provider as the redirect or callback address.
 
@@ -25,7 +25,7 @@ Before you start, check the address in **Settings → Wiki**, or start Quillhous
 
 ## Company directory
 
-Works with LDAP and Active Directory. Quillhouse looks the person up with the account you give it, then checks their password by signing in to the directory as them. It never stores that password.
+Works with LDAP and Active Directory. Wikeep looks the person up with the account you give it, then checks their password by signing in to the directory as them. It never stores that password.
 
 Use `ldaps://`, or switch on StartTLS, so passwords are not sent in the clear. For Active Directory set the work name field to `sAMAccountName`.
 
@@ -34,5 +34,5 @@ Use `ldaps://`, or switch on StartTLS, so passwords are not sent in the clear. F
 Anyone with a password can turn it on in **Settings → You**. They get eight recovery codes. If someone loses both phone and codes, run this on the server. It sets a new password and turns two-step sign-in off:
 
 ```
-quillhouse password sam@example.com
+wikeep password sam@example.com
 ```

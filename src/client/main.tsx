@@ -17,7 +17,7 @@ function Screen({ path }: { path: string }) {
   const [title, view] = a === 'care' ? [t('Needs care'), <Care />] : a === 'notices' ? [t('Notices'), <Notices />] : a === 'space' && b ? (c === 'trash' ? [t('Trash'), <Trash space={b} />] : [t('Space'), <SpaceScreen key={b} id={b} />]) : a === 'ask' ? [t('Ask'), <Ask key={url.search} first={url.searchParams.get('q') ?? ''} />] : a === 'map' && b ? [t('Map of links'), <LinkMap key={b} space={b} />] : a === 'person' && b ? [t('Person'), <PersonScreen key={b} id={b} />] : a === 'settings' ? [t('Settings'), <Settings tab={b ?? ''} />] : a === '' ? [t('Home'), <Home />] : [t('Not found'), <div class="sheet"><h1>{t('There is nothing here')}</h1><button type="button" onClick={() => go('/')}>{t('Go home')}</button></div>];
   return <><SmallBar title={title as string} /><Titled title={title as string} />{view}</>;
 }
-function Titled({ title }: { title: string }) { useEffect(() => { document.title = `${title} · ${state.me?.team ?? 'Quillhouse'}`; }, [title]); return null; }
+function Titled({ title }: { title: string }) { useEffect(() => { document.title = `${title} · ${state.me?.team ?? 'Wikeep'}`; }, [title]); return null; }
 
 function App() {
   const me = use((s) => s.me);

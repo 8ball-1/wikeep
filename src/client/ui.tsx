@@ -7,7 +7,7 @@ type IconNode = [string, Record<string, string | number | undefined>][];
 export function Icon({ i, size = 18 }: { i: unknown; size?: number }) {
   return <svg class="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{(i as IconNode).map(([Tag, attrs], n) => { const T = Tag as any; return <T key={n} {...attrs} />; })}</svg>;
 }
-/** The Quillhouse mark: a book with a ribbon. */
+/** The Wikeep mark: a book with a ribbon. */
 export function Mark({ size, light }: { size: number; light?: boolean }) {
   const [a, b] = light ? ['#fff', '#111'] : ['var(--ink)', 'var(--page)'];
   return <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true"><path fill={a} d="M8 10a6 6 0 0 1 6-6h42v56H14a6 6 0 0 1-6-6z" /><path fill={b} d="M14 49h42v5H14a2.5 2.5 0 0 1 0-5zM36 4h10v26l-5-5-5 5z" /></svg>;

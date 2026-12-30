@@ -25,7 +25,7 @@ export function askTemplate(space: string, parent: string | null = null) {
 
 // ---------- tree ----------
 const opened = new Set<string>(keep.get<string[]>('open', []));
-function openBranch(id: string, on = true) { if (on) opened.add(id); else opened.delete(id); keep.set('open', [...opened].slice(-500)); dispatchEvent(new Event('qh-tree')); }
+function openBranch(id: string, on = true) { if (on) opened.add(id); else opened.delete(id); keep.set('open', [...opened].slice(-500)); dispatchEvent(new Event('wk-tree')); }
 let dragging: { id: string; space: string } | null = null;
 
 export function movePage(p: { id: string; title: string }, spaceId: string) {
@@ -113,7 +113,7 @@ function SpaceTree({ s, current }: { s: Space; current: string }) {
     seen.current = current;
     let changed = false;
     while (n?.parent) { if (!opened.has(n.parent)) { opened.add(n.parent); changed = true; } n = nodes.find((x) => x.id === n!.parent); }
-    if (changed) dispatchEvent(new Event('qh-tree'));
+    if (changed) dispatchEvent(new Event('wk-tree'));
   }, [current, nodes]);
   const canEdit = s.level >= 2;
   const kids = useMemo(() => {
@@ -157,7 +157,7 @@ export function Sidebar() {
   const path = use((s) => s.path);
   const showing = use((s) => s.menu);
   const [, redraw] = useState(0);
-  useEffect(() => { const f = () => redraw((x) => x + 1); addEventListener('qh-tree', f); return () => removeEventListener('qh-tree', f); }, []);
+  useEffect(() => { const f = () => redraw((x) => x + 1); addEventListener('wk-tree', f); return () => removeEventListener('wk-tree', f); }, []);
   const current = /^\/p\/([a-z0-9]+)/.exec(path)?.[1] ?? '';
   return (
     <>

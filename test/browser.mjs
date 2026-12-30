@@ -9,11 +9,11 @@ import { join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 import { chromium } from 'playwright-core';
 
-const data = mkdtempSync(join(tmpdir(), 'qh-browser-'));
+const data = mkdtempSync(join(tmpdir(), 'wk-browser-'));
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 let out = '';
-const run = () => { out = ''; const p = spawn(process.execPath, ['dist/quillhouse.js', '--port', '4699', '--data', data], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { out += d; }); return p; };
+const run = () => { out = ''; const p = spawn(process.execPath, ['dist/wikeep.js', '--port', '4699', '--data', data], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { out += d; }); return p; };
 const wait = async (ok, what, ms = 10_000) => { const end = Date.now() + ms; while (!(await ok())) { if (Date.now() > end) throw new Error(`Timed out: ${what}`); await new Promise((r) => setTimeout(r, 50)); } };
 let server = run();
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'chrome' });
@@ -429,6 +429,21 @@ try {
     assert.equal(isReal(called[0].headers, called[0].body, hook.secret), true);
     assert.equal(isReal(called[0].headers, `${called[0].body} `, hook.secret), false);
     assert.deepEqual(Object.keys(JSON.parse(called[0].body)), Object.keys(JSON.parse(code('email-and-chat', 'json')[0])));
+  });
+  await step('links to a page with an awkward title', async () => {
+    const target = await make('Notes in C:\\old\\', 'Hello from the odd one.');
+    await olga.goto(`${base}/p/${await make('Where to look', 'Start:')}?edit`);
+    await olga.locator('.cm-content').click();
+    await olga.keyboard.press('Control+End');
+    await olga.keyboard.type(' [[Notes in');
+    await olga.locator('.cm-tooltip-autocomplete li', { hasText: 'Notes in C:' }).waitFor();
+    await olga.waitForTimeout(150);
+    await olga.keyboard.press('Enter');
+    await olga.locator('.status.saved').waitFor();
+    await olga.getByRole('button', { name: 'Done' }).click();
+    const a = olga.locator('.paper a', { hasText: 'Notes in C:\\old\\' });
+    await a.waitFor();
+    assert.equal(await a.getAttribute('href'), `/p/${target}`);
   });
   await step('speaks other languages', async () => {
     const state = await olga.context().storageState();

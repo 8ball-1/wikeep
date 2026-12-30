@@ -309,7 +309,7 @@ describe('suggestions', () => {
     const write = w.as({ authorization: `Bearer ${await w.key(w.owner, 'write')}` });
     assert.equal((await read.get(`/pages/${p}`)).status, 200);
     for (const r of [await read.post(`/pages/${p}/suggestions`, { body: 'x' }), await read.post(`/pages/${p}/comments`, { body: 'x' }), await write.post('/invites', { role: 'member' }), await write.post('/keys', { name: 'x', scope: 'write' }), await write.patch(`/spaces/${w.team}`, { name: 'x' }), await write.post(`/pages/${p}/shares`, {}), await write.post(`/pages/${p}/check`), await write.get('/activity'), await write.patch('/me', { name: 'x' })]) assert.equal(r.status, 403);
-    assert.equal((await w.as({ authorization: 'Bearer qh_nope' }).get('/home')).status, 401);
+    assert.equal((await w.as({ authorization: 'Bearer wk_nope' }).get('/home')).status, 401);
   });
 });
 
@@ -362,7 +362,7 @@ describe('files, public links, import and export', () => {
     assert.equal((await w.nobody.post(`/shared/${id}`, { password: 'wrong' })).status, 401);
     const r = await w.nobody.raw(`/api/shared/${id}`, { method: 'POST', body: '{"password":"open sesame"}', headers: { 'content-type': 'application/json' } });
     assert.equal((await w.as({ cookie: r.headers.get('set-cookie')!.split(';')[0]! }).get(`/shared/${id}`)).data.page.body, 'classified');
-    assert.equal((await w.as({ cookie: `qs_${id}=guess` }).get(`/shared/${id}`)).status, 401);
+    assert.equal((await w.as({ cookie: `wk_share_${id}=guess` }).get(`/shared/${id}`)).status, 401);
   });
   it('brings in a folder of notes with its links and pictures', async () => {
     const space = (await w.owner.post('/spaces', { name: 'Imported' })).data.id;
@@ -401,7 +401,7 @@ describe('files, public links, import and export', () => {
   it('makes a backup that opens as a complete wiki', async () => {
     const p = await w.page(w.owner, { body: 'keep me' });
     const f = await (await upload(p, 'keep.txt', 'file text')).json();
-    const dir = join(mkdtempSync(join(tmpdir(), 'qh-b-')), 'copy');
+    const dir = join(mkdtempSync(join(tmpdir(), 'wk-b-')), 'copy');
     backup(w.db, dir);
     assert.throws(() => backup(w.db, dir), /already holds a backup/);
     const copy = new Db(dir);

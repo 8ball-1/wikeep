@@ -23,8 +23,8 @@ This one turns a code block marked `stars` into stars. It also appears in the `/
 `client.js`
 
 ```js
-export default (quillhouse) => {
-  quillhouse.block('stars', {
+export default (wikeep) => {
+  wikeep.block('stars', {
     title: 'Stars',
     detail: 'A score out of five',
     sample: '4',
@@ -55,14 +55,14 @@ In a page:
 This adds an entry to the menu of every page:
 
 ```js
-export default (quillhouse) => {
-  quillhouse.action({
+export default (wikeep) => {
+  wikeep.action({
     label: 'Count words',
-    run: (page) => quillhouse.toast(`${page.body.split(/\s+/).length} words`),
+    run: (page) => wikeep.toast(`${page.body.split(/\s+/).length} words`),
   });
 };
 ```
 
 `page` has `id`, `title` and `body`. Plugins can call the [API](api.md) with `fetch('/api/…')` as the person who is signed in.
 
-The plugins that come with Quillhouse are good examples: [chart](../src/plugins/chart), [board](../src/plugins/board) and [CSV tables](../src/plugins/csv).
+The plugins that come with Wikeep are good examples: [chart](../src/plugins/chart), [board](../src/plugins/board) and [CSV tables](../src/plugins/csv).

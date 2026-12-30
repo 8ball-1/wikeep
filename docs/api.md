@@ -11,7 +11,7 @@ Make a key in **Settings → AI and keys**. A key has your access, and never mor
 Send it with every request:
 
 ```
-curl https://wiki.example.com/api/search?q=holiday -H "Authorization: Bearer qh_…"
+curl https://wiki.example.com/api/search?q=holiday -H "Authorization: Bearer wk_…"
 ```
 
 Bodies and answers are JSON. An error has a plain sentence in `error` and a matching status code.

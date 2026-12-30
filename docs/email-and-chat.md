@@ -36,7 +36,7 @@ Choose **Your own program** to get JSON like this:
 }
 ```
 
-Events are `page.created`, `page.changed`, `page.comment`, `page.suggestion` and `page.due`. If your program does not answer with a 2xx code, Quillhouse tries again five more times, waiting longer each time.
+Events are `page.created`, `page.changed`, `page.comment`, `page.suggestion` and `page.due`. If your program does not answer with a 2xx code, Wikeep tries again five more times, waiting longer each time.
 
 Check that a message is real before you trust it. The secret is shown once, when you add the webhook:
 
@@ -44,10 +44,10 @@ Check that a message is real before you trust it. The secret is shown once, when
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 function isReal(headers, rawBody, secret) {
-  const time = headers['x-quillhouse-time'];
+  const time = headers['x-wikeep-time'];
   if (Math.abs(Date.now() / 1000 - Number(time)) > 300) return false;
   const want = Buffer.from('sha256=' + createHmac('sha256', secret).update(`${time}.${rawBody}`).digest('hex'));
-  const given = Buffer.from(headers['x-quillhouse-signature'] ?? '');
+  const given = Buffer.from(headers['x-wikeep-signature'] ?? '');
   return given.length === want.length && timingSafeEqual(given, want);
 }
 ```

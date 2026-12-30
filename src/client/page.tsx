@@ -51,7 +51,7 @@ function Loaded({ page }: { page: Page }) {
   const [here, setHere] = useState<Person[]>(page.editing);
   useEffect(() => { if (presence) void api<Page>(`/pages/${page.id}`).then((p) => setHere(p.editing), () => {}); }, [presence]);
   useEffect(() => setHere(page.editing), [page]);
-  useEffect(() => { document.title = `${page.title} · ${state.me?.team ?? 'Quillhouse'}`; }, [page.title]);
+  useEffect(() => { document.title = `${page.title} · ${state.me?.team ?? 'Wikeep'}`; }, [page.title]);
   useEffect(() => { if (location.hash && !editing) setTimeout(() => jump(location.hash.slice(1)), 150); }, []);
 
   const edit = (on: boolean) => { go(on ? `/p/${page.id}?edit` : pagePath(page), true); if (!on) bump(`page:${page.id}`); };

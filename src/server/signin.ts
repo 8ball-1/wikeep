@@ -17,7 +17,7 @@ export interface Provider {
 export interface Outside { provider: string; subject: string; email: string; emailProven: boolean; name: string }
 
 const get = async (url: string, headers: Record<string, string> = {}) => {
-  const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'quillhouse', ...headers }, signal: AbortSignal.timeout(10_000), redirect: 'error' });
+  const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'wikeep', ...headers }, signal: AbortSignal.timeout(10_000), redirect: 'error' });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
   return r.json() as Promise<any>;
 };

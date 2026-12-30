@@ -48,12 +48,12 @@ describe('single sign-on', () => {
   /** Goes through the whole thing like a browser would. */
   const go = async (cookie = '', change: (back: string) => string = (x) => x, dropMemo = false) => {
     const start = await fetch(`${w.base}/api/sso/${id}`, { redirect: 'manual', headers: { cookie } });
-    const memo = start.headers.getSetCookie().find((c) => c.startsWith('qh_sso='))!.split(';')[0]!;
+    const memo = start.headers.getSetCookie().find((c) => c.startsWith('wk_sso='))!.split(';')[0]!;
     const back = change(p.approve(start.headers.get('location')!));
     const end = await fetch(back, { redirect: 'manual', headers: { cookie: [cookie, dropMemo ? '' : memo].filter(Boolean).join('; ') } });
     const set = end.headers.getSetCookie();
-    const session = set.find((c) => c.startsWith('quillhouse=') && !c.startsWith('quillhouse=;'))?.split(';')[0];
-    return { who: session ? w.as({ cookie: session }) : null, said: decodeURIComponent(/qh_say=([^;]*)/.exec(set.join('\n'))?.[1] ?? ''), to: end.headers.get('location') };
+    const session = set.find((c) => c.startsWith('wikeep=') && !c.startsWith('wikeep=;'))?.split(';')[0];
+    return { who: session ? w.as({ cookie: session }) : null, said: decodeURIComponent(/wk_say=([^;]*)/.exec(set.join('\n'))?.[1] ?? ''), to: end.headers.get('location') };
   };
   before(async () => { w = await wiki(); p = await provider(); await setup(); });
   after(async () => { p.server.close(); await w.stop(); });
@@ -266,7 +266,7 @@ describe('chat apps, webhooks and Ask', () => {
     assert.ok(!JSON.stringify([to('/slack'), to('/discord'), to('/teams')]).includes('Secret plan'));
     const mine = to('/script')[0]!;
     assert.equal(mine.body.page.title, 'Secret plan');
-    assert.equal(mine.headers['x-quillhouse-signature'], `sha256=${createHmac('sha256', hook.secret).update(`${mine.headers['x-quillhouse-time']}.${JSON.stringify(mine.body)}`).digest('hex')}`);
+    assert.equal(mine.headers['x-wikeep-signature'], `sha256=${createHmac('sha256', hook.secret).update(`${mine.headers['x-wikeep-time']}.${JSON.stringify(mine.body)}`).digest('hex')}`);
   });
   it('tries again later when the other side is down', async () => {
     status = 500;

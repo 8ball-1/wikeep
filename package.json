@@ -1,5 +1,5 @@
 {
-  "name": "quillhouse",
+  "name": "wikeep",
   "version": "0.2.0",
   "description": "A team wiki that runs as one small program. Write together live, search in any language, and let AI suggest edits you approve.",
   "keywords": [
@@ -14,17 +14,21 @@
     "notes",
     "team"
   ],
-  "homepage": "https://github.com/uniqueopensource/quillhouse#readme",
+  "homepage": "https://github.com/uniqueopensource/wikeep#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/uniqueopensource/quillhouse.git"
+    "url": "git+https://github.com/uniqueopensource/wikeep.git"
   },
-  "bugs": "https://github.com/uniqueopensource/quillhouse/issues",
+  "bugs": "https://github.com/uniqueopensource/wikeep/issues",
   "license": "MIT",
   "author": "uniqueoss",
+  "contributors": [
+    "KPhanindraReddy (https://github.com/KPhanindraReddy)",
+    "Claude (https://claude.ai)"
+  ],
   "type": "module",
   "bin": {
-    "quillhouse": "dist/quillhouse.js"
+    "wikeep": "dist/wikeep.js"
   },
   "files": [
     "dist",
@@ -39,6 +43,7 @@
     "check": "tsc --noEmit",
     "test": "node build.mjs --test && node --test --test-reporter=spec test/out/*.test.js",
     "test:package": "node build.mjs && node test/package.mjs",
+    "test:python": "node build.mjs && node test/python.mjs",
     "test:browser": "node build.mjs && node test/browser.mjs",
     "prepack": "node build.mjs"
   },

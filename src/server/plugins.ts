@@ -9,7 +9,7 @@ export interface Plugin { id: string; name: string; about: string; version: stri
 const ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const ALLOWED = /^(plugin\.json|client\.js|style\.css|README\.md|[\w-]+\.(svg|png|js|css))$/;
 
-/** Plugins are folders with a plugin.json and a client.js. Some come with Quillhouse, others are added by the owner. */
+/** Plugins are folders with a plugin.json and a client.js. Some come with Wikeep, others are added by the owner. */
 export class Plugins {
   private found = new Map<string, { dir: string; plugin: Omit<Plugin, 'on'> }>();
   constructor(private db: Db, private included: string) { this.scan(); }
@@ -31,7 +31,7 @@ export class Plugins {
     }
   }
   private choices() { return this.db.json<Record<string, boolean>>('plugins', {}); }
-  /** Plugins that come with Quillhouse start switched on. Anything added later waits for the owner. */
+  /** Plugins that come with Wikeep start switched on. Anything added later waits for the owner. */
   list(): Plugin[] { const c = this.choices(); return [...this.found.values()].map(({ plugin }) => ({ ...plugin, on: c[plugin.id] ?? plugin.included })).sort((a, b) => a.name.localeCompare(b.name)); }
   active() { return this.list().filter((p) => p.on).map(({ id, hash, css }) => ({ id, hash, css })); }
   set(id: string, on: boolean) { if (!this.found.has(id)) throw new Fail(404, 'That plugin does not exist.'); this.db.setSetting('plugins', JSON.stringify({ ...this.choices(), [id]: on })); }
@@ -54,7 +54,7 @@ export class Plugins {
     try { j = JSON.parse(new TextDecoder().decode(files[at]!)); } catch { throw new Fail(400, 'The plugin.json in that zip is not valid.'); }
     const id = String(j.id ?? '');
     if (!ID.test(id)) throw new Fail(400, 'The plugin needs an "id" made of small letters, numbers and dashes.');
-    if (this.found.get(id)?.plugin.included) throw new Fail(409, 'A plugin that comes with Quillhouse already has that id.');
+    if (this.found.get(id)?.plugin.included) throw new Fail(409, 'A plugin that comes with Wikeep already has that id.');
     if (!files[`${root}client.js`]) throw new Fail(400, 'There is no client.js in that zip.');
     const dir = join(this.db.dir, 'plugins', id);
     rmSync(dir, { recursive: true, force: true });
@@ -67,7 +67,7 @@ export class Plugins {
   remove(id: string) {
     const p = this.found.get(id);
     if (!p) throw new Fail(404, 'That plugin does not exist.');
-    if (p.plugin.included) throw new Fail(400, 'This plugin comes with Quillhouse. Switch it off instead.');
+    if (p.plugin.included) throw new Fail(400, 'This plugin comes with Wikeep. Switch it off instead.');
     rmSync(p.dir, { recursive: true, force: true });
     this.scan();
   }

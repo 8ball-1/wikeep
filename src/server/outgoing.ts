@@ -116,7 +116,7 @@ export class Hooks {
     try {
       const r = await fetch(h.url, {
         method: 'POST', body: text, signal: AbortSignal.timeout(10_000), redirect: 'error',
-        headers: { 'content-type': 'application/json', 'user-agent': 'quillhouse', ...(h.kind === 'webhook' ? { 'x-quillhouse-time': at, 'x-quillhouse-signature': `sha256=${createHmac('sha256', h.secret).update(`${at}.${text}`).digest('hex')}` } : {}) },
+        headers: { 'content-type': 'application/json', 'user-agent': 'wikeep', ...(h.kind === 'webhook' ? { 'x-wikeep-time': at, 'x-wikeep-signature': `sha256=${createHmac('sha256', h.secret).update(`${at}.${text}`).digest('hex')}` } : {}) },
       });
       return r.ok ? 'ok' : `The other side answered ${r.status}`;
     } catch (e) { return (e as Error).name === 'TimeoutError' ? 'The other side did not answer in time' : 'Could not connect'; }

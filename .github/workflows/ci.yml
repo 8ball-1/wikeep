@@ -23,6 +23,8 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:package
+      - if: matrix.node == 24
+        run: npm run test:python
       - if: matrix.os != 'macos-latest' && matrix.node == 24
         run: npm run test:browser
   docker:
@@ -30,5 +32,5 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t quillhouse .
+      - run: docker build -t wikeep .
       - run: node test/docker.mjs

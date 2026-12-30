@@ -26,4 +26,4 @@ function draw(el, text) {
   if (!el.children.length) throw new Error('Start with a column, like "# To do".');
   for (const s of el.children) { const n = document.createElement('span'); n.textContent = s.querySelectorAll('.card').length; s.querySelector('h4').append(' ', n); }
 }
-export default (quillhouse) => quillhouse.block('board', { title: 'Board', detail: 'Columns of cards', sample: '# To do\n- First card\n- Second card @someone\n# Doing\n# Done\n- [x] Finished card', draw });
+export default (wikeep) => wikeep.block('board', { title: 'Board', detail: 'Columns of cards', sample: '# To do\n- First card\n- Second card @someone\n# Doing\n# Done\n- [x] Finished card', draw });

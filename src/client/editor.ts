@@ -201,7 +201,7 @@ function menus(pageId: string, pickFile: () => void) {
         from: link.from, filter: false,
         options: found.filter((p) => p.id !== pageId).map((p) => ({
           label: `[[${p.title}`, displayLabel: `${p.icon ? `${p.icon} ` : ''}${p.title}`, detail: p.space.name,
-          apply: (view: EditorView, _x: Completion, from: number, to: number) => { const text = `[${p.title.replace(/([\[\]])/g, '\\$1')}](/p/${p.id})`; view.dispatch({ changes: { from, to: to + close, insert: text }, selection: { anchor: from + text.length } }); },
+          apply: (view: EditorView, _x: Completion, from: number, to: number) => { const text = `[${p.title.replace(/([\\[\]])/g, '\\$1')}](/p/${p.id})`; view.dispatch({ changes: { from, to: to + close, insert: text }, selection: { anchor: from + text.length } }); },
         })),
       };
     }

@@ -47,4 +47,4 @@ function draw(el, text) {
   box.append(table);
   el.append(box);
 }
-export default (quillhouse) => quillhouse.block('csv', { title: 'CSV table', detail: 'Sorts when you click', sample: 'Name,Price\nPen,2.50\nNotebook,4.00', draw });
+export default (wikeep) => wikeep.block('csv', { title: 'CSV table', detail: 'Sorts when you click', sample: 'Name,Price\nPen,2.50\nNotebook,4.00', draw });

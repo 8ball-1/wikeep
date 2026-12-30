@@ -31,7 +31,7 @@ interface Ctx { req: IncomingMessage; res: ServerResponse; url: URL; p: string[]
 type Handler = (c: Ctx) => unknown | Promise<unknown>;
 
 const DAY = 86_400_000;
-const COOKIE = 'quillhouse';
+const COOKIE = 'wikeep';
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export function createApp(db: Db, opts: Options) {
@@ -136,7 +136,7 @@ export function createApp(db: Db, opts: Options) {
     try { return new URL(origin).host === new URL(baseUrl(req)).host; } catch { return false; }
   };
   const identify = (req: IncomingMessage): Actor | null => {
-    const key = /^Bearer (qh_\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    const key = /^Bearer (wk_\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
     if (key) { const t = people.fromKey(key); return t ? { user: t.user, via: 'api', scope: t.scope } : null; }
     const session = cookies(req)[COOKIE];
     const user = session && people.fromSession(session);
@@ -162,7 +162,7 @@ export function createApp(db: Db, opts: Options) {
   anyone('GET', '/api/me', (c) => {
     if (empty()) return { setup: true };
     const a = identify(c.req);
-    const team = db.setting('team') ?? 'Quillhouse';
+    const team = db.setting('team') ?? 'Wikeep';
     if (!a) return { team, signedOut: true, ...outsideWays(), ...look() };
     const levels = access.spaces(a.user);
     return {
@@ -176,7 +176,7 @@ export function createApp(db: Db, opts: Options) {
     limit(`setup:${c.ip}`, 10);
     const b = await json(c);
     if (!empty()) throw new Fail(409, 'This wiki is already set up. Sign in instead.');
-    if (String(b.code ?? '') !== setupCode) throw new Fail(403, 'That setup code is not right. Copy the full link from the window where Quillhouse is running.');
+    if (String(b.code ?? '') !== setupCode) throw new Fail(403, 'That setup code is not right. Copy the full link from the window where Wikeep is running.');
     const [email, name, team] = [goodEmail(b.email), goodText(b.name, 'Your name', 60), goodText(b.team, 'Team name', 60)];
     const password = await hashPassword(goodPassword(b.password));
     const user = db.tx(() => {
@@ -233,21 +233,21 @@ export function createApp(db: Db, opts: Options) {
   const back = (c: Ctx, id: string) => `${c.base}/api/sso/${id}/back`;
   const problem = (c: Ctx, e: unknown) => {
     if (!(e instanceof Fail)) console.error(`Single sign-on failed: ${(e as Error).message}`);
-    c.res.appendHeader('set-cookie', `qh_say=${encodeURIComponent(e instanceof Fail ? e.message : 'Signing in did not work. The details are in the server log.')}; Path=/; SameSite=Lax; Max-Age=60`);
+    c.res.appendHeader('set-cookie', `wk_say=${encodeURIComponent(e instanceof Fail ? e.message : 'Signing in did not work. The details are in the server log.')}; Path=/; SameSite=Lax; Max-Age=60`);
     c.res.writeHead(302, { location: '/' }).end();
   };
   anyone('GET', '/api/sso/:id', async (c) => {
     limit(`sso:${c.ip}`, 60);
     try {
       const { url, memo } = await signOn.begin(signOn.find(c.p[0]!), back(c, c.p[0]!));
-      setCookie(c, 'qh_sso', memo, 1 / 144);
+      setCookie(c, 'wk_sso', memo, 1 / 144);
       c.res.writeHead(302, { location: url }).end();
     } catch (e) { problem(c, e); }
   });
   anyone('GET', '/api/sso/:id/back', async (c) => {
     limit(`sso:${c.ip}`, 60);
-    const memo = cookies(c.req)['qh_sso'] ?? '';
-    setCookie(c, 'qh_sso', '', 0);
+    const memo = cookies(c.req)['wk_sso'] ?? '';
+    setCookie(c, 'wk_sso', '', 0);
     try {
       const p = signOn.find(c.p[0]!);
       if (empty()) throw new Fail(409, 'Set up the wiki first.');
@@ -346,7 +346,7 @@ export function createApp(db: Db, opts: Options) {
     const { password } = db.get<any>('SELECT password FROM users WHERE id = ?', a.user.id)!;
     if (password !== 'none' && !(await checkPassword(String(given ?? ''), password))) throw new Fail(403, 'Your current password is not right.');
   };
-  on('POST', '/api/me/two-step/start', (c) => { full(c.actor); const key = newTotpSecret(); return { key, uri: `otpauth://totp/${encodeURIComponent(`${db.setting('team')}:${c.actor.user.email}`)}?secret=${key}&issuer=${encodeURIComponent(db.setting('team') ?? 'Quillhouse')}` }; });
+  on('POST', '/api/me/two-step/start', (c) => { full(c.actor); const key = newTotpSecret(); return { key, uri: `otpauth://totp/${encodeURIComponent(`${db.setting('team')}:${c.actor.user.email}`)}?secret=${key}&issuer=${encodeURIComponent(db.setting('team') ?? 'Wikeep')}` }; });
   on('POST', '/api/me/two-step', async (c) => {
     full(c.actor);
     const b = await json(c);
@@ -461,7 +461,7 @@ export function createApp(db: Db, opts: Options) {
     full(c.actor);
     const b = await json(c);
     if (!['read', 'suggest', 'write'].includes(b.scope)) throw new Fail(400, 'Choose what the key may do.');
-    const key = secret('qh_');
+    const key = secret('wk_');
     db.run('INSERT INTO tokens (id, user_id, name, hash, scope, created_at) VALUES (?, ?, ?, ?, ?, ?)', newId(), c.actor.user.id, goodText(b.name, 'Name', 60), sha(key), b.scope, Date.now());
     log(db, c.actor, 'key.created', `${b.name} (${b.scope})`, c.ip);
     return { key };
@@ -640,7 +640,7 @@ export function createApp(db: Db, opts: Options) {
     limit(`hooktest:${c.actor.user.id}`, 20);
     const h = db.get<any>('SELECT id, kind, url, secret FROM hooks WHERE id = ?', c.p[0]!);
     if (!h) throw notFound('That');
-    const result = await hooks.post(h, message(h.kind, { event: 'changed', page: '', title: 'A test from Quillhouse', space: db.setting('team') ?? '', who: c.actor.user.name, via: 'web', text: '', at: Date.now() }, home()));
+    const result = await hooks.post(h, message(h.kind, { event: 'changed', page: '', title: 'A test from Wikeep', space: db.setting('team') ?? '', who: c.actor.user.name, via: 'web', text: '', at: Date.now() }, home()));
     db.run('UPDATE hooks SET last_at = ?, last_result = ? WHERE id = ?', Date.now(), result, h.id);
     if (result !== 'ok') throw new Fail(502, result);
     return { ok: true };
@@ -674,7 +674,7 @@ export function createApp(db: Db, opts: Options) {
       if (next.host && !/@/.test(next.from)) throw new Fail(400, 'Say which address emails come from.');
       db.setSetting('mail', JSON.stringify(next.host ? next : NO_MAIL));
     } else if (part === 'mailtest') {
-      await mail.send(c.actor.user.email, 'A test from Quillhouse', ['If you can read this, email works.']).catch((e) => { throw new Fail(502, `The email was not sent: ${String(e.message).slice(0, 200)}`); });
+      await mail.send(c.actor.user.email, 'A test from Wikeep', ['If you can read this, email works.']).catch((e) => { throw new Fail(502, `The email was not sent: ${String(e.message).slice(0, 200)}`); });
     } else if (part === 'copies') {
       const keep = Number(b.keep);
       if (!Number.isInteger(keep) || keep < 1 || keep > 365) throw new Fail(400, 'Keep between 1 and 365 copies.');
@@ -766,12 +766,13 @@ export function createApp(db: Db, opts: Options) {
     return { ok: true };
   });
 
-  const shareProof = (s: any) => createHmac('sha256', signingKey).update(`${s.id}:${s.password}`).digest('base64url');
+  /** Shows that this browser gave the right password. The password of a link never changes, so its id is enough. */
+  const shareProof = (s: any) => createHmac('sha256', signingKey).update(`share:${s.id}`).digest('base64url');
   const openShare = (req: IncomingMessage, id: string, checkLock = true) => {
     const s = db.get<any>('SELECT s.*, p.space_id FROM shares s JOIN pages p ON p.id = s.page_id WHERE s.id = ? AND (s.expires_at IS NULL OR s.expires_at > ?) AND p.trashed_at IS NULL', id, Date.now());
     if (!s) throw new Fail(404, 'This link has expired or was turned off.');
     if (checkLock && s.password) {
-      const given = Buffer.from(cookies(req)[`qs_${id}`] ?? '');
+      const given = Buffer.from(cookies(req)[`wk_share_${id}`] ?? '');
       const want = Buffer.from(shareProof(s));
       if (given.length !== want.length || !timingSafeEqual(given, want)) throw new Fail(401, 'This page needs a password.');
     }
@@ -793,7 +794,7 @@ export function createApp(db: Db, opts: Options) {
     limit(`share:${c.p[0]}`, 100);
     const s = openShare(c.req, c.p[0]!, false);
     if (s.password && !(await checkPassword(String((await json(c)).password ?? ''), s.password))) throw new Fail(401, 'That password is not right.');
-    if (s.password) setCookie(c, `qs_${s.id}`, shareProof(s), 1);
+    if (s.password) setCookie(c, `wk_share_${s.id}`, shareProof(s), 1);
     return { ok: true };
   });
 

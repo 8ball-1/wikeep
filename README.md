@@ -1,9 +1,9 @@
-<h1><img src="src/client/static/icon.svg" width="34" alt=""> Quillhouse</h1>
+<h1><img src="src/client/static/icon.svg" width="34" alt=""> Wikeep</h1>
 
 **A team wiki that runs as one small program.** Write together live, search in any language, and let AI suggest edits that you approve.
 
 ```
-npx https://github.com/uniqueopensource/quillhouse/releases/latest/download/quillhouse.tgz
+npx https://github.com/uniqueopensource/wikeep/releases/latest/download/wikeep.tgz
 ```
 
 That is the whole setup. There is no database to install, no search server and no cache. Everything lives in one folder you can copy.
@@ -12,7 +12,7 @@ That is the whole setup. There is no database to install, no search server and n
 
 ## Why another wiki
 
-Two things go wrong with team wikis. They are a chore to run, and their pages quietly go out of date until nobody trusts them. Quillhouse is built around fixing both.
+Two things go wrong with team wikis. They are a chore to run, and their pages quietly go out of date until nobody trusts them. Wikeep is built around fixing both.
 
 - **Nothing to look after.** One process. Pages, search and live editing are built in.
 - **Pages that stay true.** Give a page someone to look after it and how often to check it. They get a reminder, read it through, and stamp it. Everyone sees the date.
@@ -64,10 +64,17 @@ You need [Node.js](https://nodejs.org) 22.16 or newer.
 To keep it installed:
 
 ```
-npm install -g https://github.com/uniqueopensource/quillhouse/releases/latest/download/quillhouse.tgz
-quillhouse                          # http://localhost:4600, data in ~/.quillhouse
-quillhouse --port 8080 --data ./wiki
-quillhouse --help
+npm install -g https://github.com/uniqueopensource/wikeep/releases/latest/download/wikeep.tgz
+wikeep                          # http://localhost:4600, data in ~/.wikeep
+wikeep --port 8080 --data ./wiki
+wikeep --help
+```
+
+No Node.js on that computer? The Python package brings its own:
+
+```
+pip install https://github.com/uniqueopensource/wikeep/releases/download/v0.2.0/wikeep-0.2.0-py3-none-any.whl
+wikeep
 ```
 
 The first start prints a link with a setup code, so only you can claim the wiki.
@@ -76,13 +83,13 @@ The first start prints a link with a setup code, so only you can claim the wiki.
 
 ```
 docker compose up -d
-docker compose logs quillhouse          # shows the setup link
+docker compose logs wikeep          # shows the setup link
 ```
 
 **For your team, on a domain.** Put it behind any HTTPS proxy that passes WebSockets, and tell it its address:
 
 ```
-quillhouse --url https://wiki.example.com --behind-proxy
+wikeep --url https://wiki.example.com --behind-proxy
 ```
 
 With [Caddy](https://caddyserver.com) that is one line: `wiki.example.com { reverse_proxy localhost:4600 }`
@@ -90,8 +97,8 @@ With [Caddy](https://caddyserver.com) that is one line: `wiki.example.com { reve
 **Backups.** Safe to run while people are writing:
 
 ```
-quillhouse backup ./backup-monday       # a full copy, ready to start with --data
-quillhouse export ./pages               # every page as a Markdown file
+wikeep backup ./backup-monday       # a full copy, ready to start with --data
+wikeep export ./pages               # every page as a Markdown file
 ```
 
 You can also switch on a daily copy in **Settings → Wiki**.
@@ -108,7 +115,7 @@ You can also switch on a daily copy in **Settings → Wiki**.
 Open **Settings → AI and keys**, create a key, and copy the command it shows. For Claude Code:
 
 ```
-claude mcp add --transport http wiki https://wiki.example.com/mcp --header "Authorization: Bearer qh_…"
+claude mcp add --transport http wiki https://wiki.example.com/mcp --header "Authorization: Bearer wk_…"
 ```
 
 | Key | What the AI can do |
@@ -142,4 +149,10 @@ This is version 0.2. It has a thorough test suite that runs on Windows, macOS, L
 
 Ideas, bug reports and changes are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-MIT license. Made by [uniqueoss](https://uniqueoss.com). It includes other people's open-source work, credited in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+## Contributors
+
+- [uniqueoss](https://uniqueoss.com)
+- [KPhanindraReddy](https://github.com/KPhanindraReddy)
+- [Claude](https://claude.ai), the AI from Anthropic, which wrote code, tests and translations
+
+MIT license. It includes other people's open-source work, credited in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

@@ -81,4 +81,4 @@ function draw(el, text) {
   if (c.names.length && c.type !== 'pie') { const k = document.createElement('p'); k.className = 'chart-key'; c.names.forEach((n, i) => { const s = document.createElement('span'); s.textContent = n; s.style.setProperty('--c', COLORS[i % COLORS.length]); k.append(s); }); el.append(k); }
   el.append(svg);
 }
-export default (quillhouse) => quillhouse.block('chart', { title: 'Chart', detail: 'Bar, line or pie', sample: 'type: bar\ntitle: Visitors\nMon: 120\nTue: 180\nWed: 150', draw });
+export default (wikeep) => wikeep.block('chart', { title: 'Chart', detail: 'Bar, line or pie', sample: 'type: bar\ntitle: Visitors\nMon: 120\nTue: 180\nWed: 150', draw });

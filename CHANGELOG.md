@@ -33,8 +33,9 @@
 - Import Word and HTML files
 - The app in German, Spanish, French, Hindi, Japanese, Portuguese and Chinese
 - Docker image for Intel and ARM
+- A Python package that brings Node.js along
 
-Upgrading from 0.1.0 needs no steps. Your data is updated on the first start. Make a copy first with `quillhouse backup <folder>`.
+Upgrading from 0.1.0 needs no steps. Your data is updated on the first start. Make a copy first with `wikeep backup <folder>`.
 
 ## 0.1.0
 

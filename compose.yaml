@@ -1,13 +1,13 @@
 services:
-  quillhouse:
+  wikeep:
     build: .
     restart: unless-stopped
     ports: ["4600:4600"]
-    volumes: ["quillhouse:/data"]
+    volumes: ["wikeep:/data"]
     environment:
       # The address people type. Set this once you put it behind your own domain.
-      # QUILLHOUSE_URL: https://wiki.example.com
-      # QUILLHOUSE_BEHIND_PROXY: "1"
-      QUILLHOUSE_MAX_UPLOAD_MB: "50"
+      # WIKEEP_URL: https://wiki.example.com
+      # WIKEEP_BEHIND_PROXY: "1"
+      WIKEEP_MAX_UPLOAD_MB: "50"
 volumes:
-  quillhouse:
+  wikeep:

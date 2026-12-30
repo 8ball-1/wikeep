@@ -9,7 +9,7 @@ const define = { VERSION: JSON.stringify(pkg.version) };
 const banner = "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);";
 
 const server = {
-  entryPoints: { quillhouse: 'src/server/main.ts' }, outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node22',
+  entryPoints: { wikeep: 'src/server/main.ts' }, outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node22',
   splitting: true, chunkNames: 'server/[name]-[hash]', define, banner: { js: banner }, minifySyntax: true, legalComments: 'none', external: ['bufferutil', 'utf-8-validate'],
 };
 /** The drawing library fetches its fonts from another website when it cannot find them. A private wiki should never do that, so it only gets ours. */
@@ -72,7 +72,7 @@ function notices(...metas) {
     const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)/i.test(f));
     return `${'='.repeat(78)}\n${p.name} ${p.version} (${typeof p.license === 'string' ? p.license : 'see below'})\n${p.homepage ?? ''}\n\n${file ? readFileSync(join(dir, file), 'utf8').trim() : `Licensed under ${JSON.stringify(p.license)}.`}\n`;
   });
-  writeFileSync('THIRD-PARTY-LICENSES.txt', `Quillhouse includes these open-source libraries.\n\n${parts.join('\n')}`.replaceAll('\r\n', '\n'));
+  writeFileSync('THIRD-PARTY-LICENSES.txt', `Wikeep includes these open-source libraries.\n\n${parts.join('\n')}`.replaceAll('\r\n', '\n'));
   return names.size;
 }
 
@@ -80,12 +80,12 @@ if (mode === '--dev') {
   const c = await context({ ...client, plugins: [ownFonts, { name: 'page', setup: (b) => b.onEnd((r) => { if (r.metafile && !r.errors.length) page(r.metafile); }) }] });
   await c.watch();
   let child;
-  const s = await context({ ...server, plugins: [{ name: 'run', setup: (b) => b.onEnd((r) => { if (r.errors.length) return; child?.kill(); child = spawn(process.execPath, ['dist/quillhouse.js', '--data', '.data'], { stdio: 'inherit' }); }) }] });
+  const s = await context({ ...server, plugins: [{ name: 'run', setup: (b) => b.onEnd((r) => { if (r.errors.length) return; child?.kill(); child = spawn(process.execPath, ['dist/wikeep.js', '--data', '.data'], { stdio: 'inherit' }); }) }] });
   await s.watch();
 } else {
   const [s, c] = await Promise.all([build({ ...server, metafile: true }), build(client)]);
   page(c.metafile);
-  chmodSync('dist/quillhouse.js', 0o755);
+  chmodSync('dist/wikeep.js', 0o755);
   const n = notices(s.metafile, c.metafile);
   const kb = (o) => Math.round(Object.values(o).reduce((a, x) => a + x.bytes, 0) / 1024);
   const main = Object.entries(c.metafile.outputs).find(([, o]) => o.entryPoint === 'src/client/main.tsx');

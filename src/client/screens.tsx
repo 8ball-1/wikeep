@@ -133,7 +133,7 @@ function You({ me }: { me: Me }) {
       {me.user.hasPassword && <section><h2>{t('Password')}</h2><Form action={t('Change password')} run={async (d) => { await api('/me', { method: 'PATCH', body: { current: d.current, password: d.password } }); toast(t('Password changed. Other devices are signed out.')); }}><Field label={t('Current password')} name="current" type="password" required autocomplete="current-password" /><Field label={t('New password')} name="password" type="password" required minLength={10} autocomplete="new-password" hint={t('At least 10 characters.')} /></Form></section>}
       <TwoStep me={me} />
       <Links />
-      <p class="quiet">{`Quillhouse ${me.version}`}</p>
+      <p class="quiet">{`Wikeep ${me.version}`}</p>
     </>
   );
 }
@@ -229,7 +229,7 @@ function Door({ title, children }: { title: any; children: any }) {
   return <main class="door"><div class="door-card"><Mark size={38} /><h1>{title}</h1>{children}</div></main>;
 }
 const start = async () => { await loadMe(); };
-const said = (() => { const m = /(?:^|; )qh_say=([^;]*)/.exec(document.cookie)?.[1]; if (m) document.cookie = 'qh_say=; Path=/; Max-Age=0'; return m ? decodeURIComponent(m) : ''; })();
+const said = (() => { const m = /(?:^|; )wk_say=([^;]*)/.exec(document.cookie)?.[1]; if (m) document.cookie = 'wk_say=; Path=/; Max-Age=0'; return m ? decodeURIComponent(m) : ''; })();
 export function Login({ me }: { me: Me }) {
   const [first, setFirst] = useState<Record<string, string> | null>(null);
   const [forgot, setForgot] = useState('');
@@ -252,7 +252,7 @@ export function Reset({ token }: { token: string }) {
 }
 export function Setup() {
   const code = new URLSearchParams(location.search).get('code') ?? '';
-  return <Door title={<>{tx('Set up your {0}', <em>wiki.</em>)}</>}>{!code && <p>{t('Open the full link shown in the window where Quillhouse is running. It has a code that proves this wiki is yours.')}</p>}
+  return <Door title={<>{tx('Set up your {0}', <em>wiki.</em>)}</>}>{!code && <p>{t('Open the full link shown in the window where Wikeep is running. It has a code that proves this wiki is yours.')}</p>}
     <Form action={t('Create the wiki')} run={async (d) => { await api('/setup', { body: d }); go('/', true); await start(); }}>
       {code ? <input type="hidden" name="code" value={code} /> : <Field label={t('Setup code')} name="code" required autocomplete="off" />}
       <Field label={t('Team name')} name="team" required maxLength={60} autofocus placeholder={t('Northwind')} /><Field label={t('Your name')} name="name" required maxLength={60} autocomplete="name" /><Field label={t('Email')} name="email" type="email" required autocomplete="username" /><Field label={t('Password')} name="password" type="password" required minLength={10} autocomplete="new-password" hint={t('At least 10 characters.')} />
@@ -279,7 +279,7 @@ export function Shared({ id, page }: { id: string; page: string }) {
       <header><strong>{data.team}</strong></header>
       <div class="shared-grid">{data.tree.length > 1 && <nav aria-label={t('Pages')}>{walk(null)}</nav>}
         <main class="paper"><h1 class="title">{data.page.icon && <Emoji icon={data.page.icon} />}{data.page.title}</h1><p class="byline">{tx('Updated {0}', day(data.page.updatedAt))}</p><Prose key={data.page.id} body={data.page.body} filesFrom={`/s/${id}`} pageLink={(p) => (inside.has(p) ? `/s/${id}?page=${p}` : `/p/${p}`)} /></main></div>
-      <footer>{tx('Made with {0}', <a href="https://github.com/uniqueopensource/quillhouse" rel="noopener">{t('Quillhouse')}</a>)}</footer>
+      <footer>{tx('Made with {0}', <a href="https://github.com/uniqueopensource/wikeep" rel="noopener">{t('Wikeep')}</a>)}</footer>
     </div>
   );
 }

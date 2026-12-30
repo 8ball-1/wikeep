@@ -149,10 +149,10 @@ export class Db {
 
   constructor(readonly dir: string) {
     mkdirSync(join(dir, 'files'), { recursive: true });
-    this.raw = new DatabaseSync(join(dir, 'quillhouse.db'));
+    this.raw = new DatabaseSync(join(dir, 'wiki.db'));
     this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     const { user_version: at } = this.raw.prepare('PRAGMA user_version').get() as { user_version: number };
-    if (at > MIGRATIONS.length) throw new Error('This data folder was written by a newer version of Quillhouse. Update Quillhouse, then start it again.');
+    if (at > MIGRATIONS.length) throw new Error('This data folder was written by a newer version of Wikeep. Update Wikeep, then start it again.');
     for (let v = at; v < MIGRATIONS.length; v++) {
       this.tx(() => this.raw.exec(`${MIGRATIONS[v]}; PRAGMA user_version = ${v + 1};`));
     }

@@ -13,7 +13,7 @@ export interface Who { get: Call; post: Call; put: Call; patch: Call; del: Call;
 type Call = (path: string, body?: unknown) => Promise<{ status: number; data: any }>;
 
 export async function wiki(opts: Partial<Options> = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'qh-'));
+  const dir = mkdtempSync(join(tmpdir(), 'wk-'));
   const db = new Db(dir);
   const app = createApp(db, { publicDir: join(dir, 'none'), version: 'test', ...opts });
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', r));

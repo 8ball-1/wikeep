@@ -1,4 +1,4 @@
-Quillhouse includes these open-source libraries.
+Wikeep includes these open-source libraries.
 
 ==============================================================================
 @babel/runtime 7.29.20 (MIT)

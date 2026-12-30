@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "wikeep"
+dynamic = ["version"]
+description = "A team wiki that runs as one small program. Write together live, search in any language, and let AI suggest edits you approve."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [{ name = "uniqueoss" }]
+keywords = ["wiki", "knowledge-base", "documentation", "markdown", "self-hosted", "collaboration", "mcp", "team"]
+classifiers = ["Environment :: Web Environment", "Operating System :: OS Independent", "Topic :: Text Processing :: Markup :: Markdown"]
+# Brings Node.js along, so people do not have to install it.
+dependencies = ["nodejs-wheel-binaries>=24,<25"]
+
+[project.urls]
+Homepage = "https://github.com/uniqueopensource/wikeep"
+Issues = "https://github.com/uniqueopensource/wikeep/issues"
+Changes = "https://github.com/uniqueopensource/wikeep/blob/main/CHANGELOG.md"
+
+[project.scripts]
+wikeep = "wikeep:main"
+
+# One version number for npm and PyPI: the one in package.json, which the build copies in.
+[tool.hatch.version]
+path = "wikeep/app/package.json"
+pattern = '"version": "(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.wheel]
+packages = ["wikeep"]
+artifacts = ["wikeep/app/**"]

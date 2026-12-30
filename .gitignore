@@ -3,3 +3,6 @@ dist/
 test/out/
 .data/
 *.tgz
+*.whl
+python/wikeep/app/
+__pycache__/

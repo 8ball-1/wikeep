@@ -81,12 +81,12 @@ export function writeTree(tree: Zippable, dir: string) {
 }
 
 export function backup(db: Db, dir: string) {
-  if (existsSync(join(dir, 'quillhouse.db'))) throw new Error(`${dir} already holds a backup. Choose a new folder.`);
+  if (existsSync(join(dir, 'wiki.db'))) throw new Error(`${dir} already holds a backup. Choose a new folder.`);
   mkdirSync(join(dir, 'files'), { recursive: true });
-  db.raw.prepare('VACUUM INTO ?').run(join(dir, 'quillhouse.db'));
+  db.raw.prepare('VACUUM INTO ?').run(join(dir, 'wiki.db'));
   let count = 0;
   for (const f of db.all<{ id: string }>('SELECT id FROM files')) if (existsSync(join(db.dir, 'files', f.id))) { copyFileSync(join(db.dir, 'files', f.id), join(dir, 'files', f.id)); count++; }
-  return { files: count, bytes: statSync(join(dir, 'quillhouse.db')).size };
+  return { files: count, bytes: statSync(join(dir, 'wiki.db')).size };
 }
 
 // ---------- import ----------
