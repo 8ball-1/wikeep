@@ -162,12 +162,13 @@ Ideas, bug reports and changes are welcome. Start with [CONTRIBUTING.md](CONTRIB
 MIT license. It includes other people's open-source work, credited in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
 <!-- CONTRIBUTORS:START -->
-<h2>Contributors <a href="https://github.com/uniqueopensource/wikeep/graphs/contributors"><img src=".github/contributors/count.svg" alt="5" height="20" align="top"/></a></h2>
+<h2>Contributors <a href="https://github.com/uniqueopensource/wikeep/graphs/contributors"><img src=".github/contributors/count.svg" alt="6" height="20" align="top"/></a></h2>
 <p>
   <a href="https://github.com/KPhanindraReddy" title="KPhanindraReddy"><img src=".github/contributors/kphanindrareddy.svg" width="40" height="40" alt="KPhanindraReddy"/></a>
   <a href="https://github.com/ame-ml-ai" title="ame-ml-ai"><img src=".github/contributors/ame-ml-ai.svg" width="40" height="40" alt="ame-ml-ai"/></a>
   <a href="https://github.com/durgeshmatam" title="durgeshmatam"><img src=".github/contributors/durgeshmatam.svg" width="40" height="40" alt="durgeshmatam"/></a>
   <a href="https://github.com/claude" title="claude"><img src=".github/contributors/claude.svg" width="40" height="40" alt="claude"/></a>
   <a href="https://github.com/uniqueopensource" title="uniqueopensource"><img src=".github/contributors/uniqueopensource.svg" width="40" height="40" alt="uniqueopensource"/></a>
+  <a href="https://github.com/vurhdn" title="vurhdn"><img src=".github/contributors/vurhdn.svg" width="40" height="40" alt="vurhdn"/></a>
 </p>
 <!-- CONTRIBUTORS:END -->
