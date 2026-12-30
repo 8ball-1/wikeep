@@ -28,6 +28,38 @@ describe('AI connection', () => {
     assert.match(text(await c.callTool({ name: 'list_pages', arguments: { space_id: w.team } })), /- Deploy guide/);
     await c.close();
   });
+  it('says when a list of pages is cut off, and lists one part of the tree', async () => {
+    const c = await connect('read');
+    const space = (await w.owner.post('/spaces', { name: 'Big' })).data.id as string;
+    const list = async (more: object = {}) => { const r = await c.callTool({ name: 'list_pages', arguments: { space_id: space, ...more } }); return { lines: text(r).split('\n'), isError: r.isError }; };
+    const add = (title: string, parent: string | null = null) => w.page(w.owner, { space, title, parent });
+    const first = await add('First');
+    const child = await add('Child', first);
+    const grandchild = await add('Grandchild', child);
+    for (let i = 4; i <= 999; i++) await add(`Page ${i}`);
+    const last = await add('Last');
+    const all = (await list()).lines;
+    assert.equal(all.length, 1000);
+    assert.deepEqual([...all.slice(0, 3), all.at(-1)], [`- First (${first})`, `  - Child (${child})`, `    - Grandchild (${grandchild})`, `- Last (${last})`]);
+
+    const hidden = await add('Hidden');
+    let cut = (await list()).lines;
+    assert.deepEqual(cut.slice(0, 1000), all);
+    assert.equal(cut.length, 1001);
+    assert.match(cut.at(-1)!, /^\(1 more page is not shown\. Use search_pages/);
+    const below = await add('Below', hidden);
+    cut = (await list()).lines;
+    assert.match(cut.at(-1)!, /^\(2 more pages are not shown\. Use search_pages/);
+
+    assert.deepEqual((await list({ parent_id: hidden })).lines, [`- Below (${below})`]);
+    assert.deepEqual((await list({ parent_id: `${w.base}/p/${first}` })).lines, [`- Child (${child})`, `  - Grandchild (${grandchild})`]);
+    assert.deepEqual((await list({ parent_id: below })).lines, ['This page has no pages under it.']);
+    for (const parent_id of [page, 'nonsense']) {
+      const r = await list({ parent_id });
+      assert.ok(r.isError && /must be a page in this space/.test(r.lines[0]!));
+    }
+    await c.close();
+  });
   it('turns edits into suggestions for a suggest key', async () => {
     const c = await connect('suggest');
     const r = await c.callTool({ name: 'edit_page', arguments: { page_id: page, edits: [{ find: 'make deploy', replace: 'make release' }], note: 'New command' } });

@@ -16,7 +16,7 @@ const TOOLS = [
   { name: 'search_pages', title: 'Search pages', write: false, description: 'Find wiki pages by words in the title or text, best matches first. Works in any language. Start here to answer a question from the wiki.', input: { query: text('Words to look for'), space_id: text('Only search this space'), tag: text('Only pages with this tag'), limit: { type: 'integer', minimum: 1, maximum: 30, description: 'How many results (default 10)' } }, required: [] },
   { name: 'read_page', title: 'Read a page', write: false, description: 'Read one page as Markdown, with who changed it last and whether it has been checked recently. Tell the person if the page is overdue for a check, because it may be out of date.', input: { page_id: text('Page id, or a link to the page') }, required: ['page_id'] },
   { name: 'list_spaces', title: 'List spaces', write: false, description: 'List the spaces you can open, with their ids.', input: {}, required: [] },
-  { name: 'list_pages', title: 'List pages', write: false, description: 'Show the tree of pages in one space, with their ids.', input: { space_id: text('Space id') }, required: ['space_id'] },
+  { name: 'list_pages', title: 'List pages', write: false, description: 'Show the tree of pages in one space, with their ids. In a large space the last line says how many pages were left out.', input: { space_id: text('Space id'), parent_id: text('Only list the pages under this page') }, required: ['space_id'] },
   { name: 'create_page', title: 'Create a page', write: true, description: 'Add a page. If your key may only suggest, a person must accept it before it appears.', input: { space_id: text('Space id'), title: text('Page title'), markdown: text('Page text in Markdown, without the title'), parent_id: text('Put it under this page'), note: text('One line on why, for the person reviewing') }, required: ['space_id', 'title', 'markdown'] },
   { name: 'edit_page', title: 'Edit a page', write: true, description: 'Change part of a page by replacing exact text. Read the page first. Each "find" must appear exactly once. If your key may only suggest, a person must accept the edit before it appears.', input: { page_id: text('Page id, or a link to the page'), edits: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', properties: { find: text('Exact text now on the page. Leave empty to add to the end.'), replace: text('New text') }, required: ['find', 'replace'], additionalProperties: false } }, note: text('One line on why, for the person reviewing') }, required: ['page_id', 'edits'] },
   { name: 'comment_on_page', title: 'Comment on a page', write: true, description: 'Leave a comment on a page. Use this for questions or doubts instead of editing.', input: { page_id: text('Page id, or a link to the page'), comment: text('The comment'), quote: text('The words on the page this is about') }, required: ['page_id', 'comment'] },
@@ -98,10 +98,16 @@ export class Mcp {
       }
       case 'list_pages': {
         const tree = this.pages.tree(actor, str('space_id'));
+        const under = str('parent_id', false);
+        const top = under ? tree.find((p) => p.id === pageId(under)) : null;
+        if (top === undefined) throw new Fail(400, '"parent_id" must be a page in this space.');
+        const inside = Map.groupBy(tree, (p) => p.parent);
         const lines: string[] = [];
-        const walk = (parent: string | null, depth: number) => { for (const p of tree) if (p.parent === parent && lines.length < 1000) { lines.push(`${'  '.repeat(depth)}- ${p.title} (${p.id})`); walk(p.id, depth + 1); } };
-        walk(null, 0);
-        return lines.join('\n') || 'This space has no pages yet.';
+        const walk = (parent: string | null, depth: number) => { for (const p of inside.get(parent) ?? []) { lines.push(`${'  '.repeat(depth)}- ${p.title} (${p.id})`); walk(p.id, depth + 1); } };
+        walk(top?.id ?? null, 0);
+        const left = lines.length - 1000;
+        if (left > 0) lines.splice(1000, left, `(${left} more ${left === 1 ? 'page is' : 'pages are'} not shown. Use search_pages to find a page, or list_pages with parent_id to list the pages under one page.)`);
+        return lines.join('\n') || (top ? 'This page has no pages under it.' : 'This space has no pages yet.');
       }
       case 'create_page': {
         const input = { space: str('space_id'), title: str('title'), body: str('markdown'), parent: str('parent_id', false) || null };
