@@ -90,4 +90,6 @@ function withoutTags(s: string) {
   return s;
 }
 /** The address of a heading on its page: "Time off" is time-off. */
-export const headingId = (text: string) => withoutTags(text.toLowerCase()).replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
+export const headingId = (text: string) => withoutTags(text.toLowerCase()).normalize('NFC')
+  // Marks such as the vowel signs of Hindi and Thai are part of the word. The invisible ones (FE00 to FE0F) only choose the look of an emoji.
+  .replace(/[^\p{L}\p{N}\p{Mn}\p{Mc}\s-]|[\uFE00-\uFE0F]/gu, '').trim().replace(/\s+/g, '-');
