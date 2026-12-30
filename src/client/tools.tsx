@@ -242,20 +242,23 @@ export function Present({ id }: { id: string }) {
   const [at, setAt] = useState(0);
   const p = data?.pages[0];
   const all = useMemo(() => (p ? slides(p.title, p.body) : []), [p]);
+  const last = useRef(0); // read by the key handler, which starts before the page has arrived
+  last.current = Math.max(0, all.length - 1);
+  const step = (by: number) => setAt((x) => Math.min(Math.max(x + by, 0), last.current));
   const box = useRef<HTMLDivElement>(null);
   const leave = () => { if (document.fullscreenElement) void document.exitFullscreen(); go(`/p/${id}`); };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); setAt((x) => Math.min(x + 1, all.length - 1)); }
-      if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); setAt((x) => Math.max(x - 1, 0)); }
+      if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); step(1); }
+      if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); step(-1); }
       if (e.key === 'Home') setAt(0);
-      if (e.key === 'End') setAt(all.length - 1);
+      if (e.key === 'End') setAt(last.current);
       if (e.key === 'f') void document.documentElement.requestFullscreen?.().catch(() => {});
       if (e.key === 'Escape' && !document.fullscreenElement) leave();
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
-  }, [all.length]);
+  }, []);
   // Shrinks a crowded slide until it fits.
   useEffect(() => {
     const el = box.current;
@@ -270,7 +273,7 @@ export function Present({ id }: { id: string }) {
   if (!p) return null;
   const only = /^# [^\n]+$/.test(all[at] ?? '');
   return (
-    <main class={`present ${only ? 'only-title' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) setAt((x) => Math.min(x + 1, all.length - 1)); }}>
+    <main class={`present ${only ? 'only-title' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) step(1); }}>
       <div class="slide" ref={box} key={at}><Prose body={all[at] ?? ''} links={p.links} /></div>
       <footer><span>{p.title}</span><span>{at + 1} / {all.length}</span><button type="button" class="plain" onClick={leave}>{t('Close')}</button></footer>
     </main>

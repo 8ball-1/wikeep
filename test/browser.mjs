@@ -289,7 +289,10 @@ try {
     if (shots) { await olga.setViewportSize({ width: 1380, height: 1900 }); await shot(olga, 'plugins'); await olga.setViewportSize({ width: 1380, height: 860 }); }
   });
   await step('shows a page as slides', async () => {
-    await olga.goto(`${base}/present/${rich}`);
+    await olga.goto(`${base}/present/${rich}`, { waitUntil: 'commit' });
+    await olga.keyboard.press('ArrowRight').catch(() => {}); // an impatient presenter
+    await olga.locator('.present').waitFor();
+    await olga.keyboard.press('Home');
     await olga.locator('.present.only-title').waitFor();
     await shot(olga, 'slide-1');
     await olga.keyboard.press('ArrowRight');
