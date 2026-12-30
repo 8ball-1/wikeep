@@ -414,6 +414,23 @@ describe('files, public links, import and export', () => {
     const home2 = (await w.owner.get(`/pages/${second.find((n: any) => n.title === 'Home').id}`)).data.body;
     assert.match(home2, new RegExp(`\\(/p/${second.find((n: any) => n.title === 'Setup Guide').id}\\).*!\\[pic\\]\\(/files/`));
   });
+  it('reads tags on one line and in a list', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Tags' })).data.id;
+    const notes: Record<string, [string, string[]]> = {
+      'One line': ['tags: [finance, "#payroll"]', ['finance', 'payroll']],
+      'List': ['tags:\n  - finance\n  - payroll', ['finance', 'payroll']],
+      'Quotes and hashes': ['tags:\n- "#finance"\n- \'payroll\'  \nicon: 💶', ['finance', 'payroll']],
+      'Between other lists': ['aliases:\n  - money\ntags:\n  - finance\nauthors:\n  - mia', ['finance']],
+      'No tags': ['tags:\naliases:\n  - money', []],
+      'Empty lists': ['tags: []', []],
+      'Empty item': ['tags:\n  -\naliases:\n  - money', []],
+    };
+    const zip = zipSync(Object.fromEntries(Object.entries(notes).map(([name, [head]]) => [`${name}.md`, strToU8(`---\n${head}\n---\nText`)])));
+    await w.owner.raw(`/api/spaces/${space}/import`, { method: 'POST', body: zip as Uint8Array<ArrayBuffer> });
+    const tree = (await w.owner.get(`/spaces/${space}/tree`)).data;
+    assert.equal(tree.length, Object.keys(notes).length);
+    for (const n of tree) assert.deepEqual((await w.owner.get(`/pages/${n.id}`)).data.tags, notes[n.title]![1], n.title);
+  });
   it('refuses a zip it cannot read, and changes nothing', async () => {
     const n = w.db.get<any>('SELECT count(*) c FROM pages').c;
     for (const body of ['not a zip', zipSync({ 'a.txt': strToU8('x') }) as Uint8Array<ArrayBuffer>]) assert.equal((await w.owner.raw(`/api/spaces/${w.team}/import`, { method: 'POST', body })).status, 400);
