@@ -73,7 +73,7 @@ wikeep --help
 No Node.js on that computer? The Python package brings its own:
 
 ```
-pip install https://github.com/uniqueopensource/wikeep/releases/download/v0.2.0/wikeep-0.2.0-py3-none-any.whl
+pip install wikeep
 wikeep
 ```
 
