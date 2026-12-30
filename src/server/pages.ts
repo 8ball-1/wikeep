@@ -145,14 +145,30 @@ export class Pages {
   related(actor: Actor, question: string, limit: number) {
     const allowed = [...this.access.spaces(actor.user).keys()];
     const pieces = new Set<string>();
-    for (const w of question.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    for (const token of question.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? []) {
+      const w = token.toLowerCase();
       const letters = [...w];
-      if (/^[a-z0-9]+$/.test(w)) { if (letters.length >= 4 && !COMMON.has(w)) pieces.add(w.length > 5 ? w.replace(/(ing|ed|es|s)$/, '') : w); } else for (let i = 0; i + 3 <= letters.length; i++) pieces.add(letters.slice(i, i + 3).join(''));
+      if (/^[A-Z]{2}$/.test(token)) pieces.add(w);
+      else if (/^[a-z0-9]+$/.test(w)) {
+        if (letters.length >= 3 && !COMMON.has(w)) pieces.add(w.length > 5 ? w.replace(/(ing|ed|es|s)$/, '') : w);
+      } else for (let i = 0; i + 3 <= letters.length; i++) pieces.add(letters.slice(i, i + 3).join(''));
     }
     if (!allowed.length || !pieces.size) return [];
     const words = [...pieces].slice(0, 60);
-    const rows = this.db.all<any>(`SELECT p.id, p.title, p.icon, p.body, p.review_days, p.checked_at, p.created_at, s.name space FROM pages_fts f JOIN pages p ON p.n = f.rowid JOIN spaces s ON s.id = p.space_id
-      WHERE pages_fts MATCH ? AND p.trashed_at IS NULL AND p.is_template = 0 AND p.space_id IN (${marks(allowed.length)}) ORDER BY bm25(pages_fts, 6.0, 1.0) LIMIT ${limit}`, words.map((w) => `"${w}"`).join(' OR '), ...allowed);
+    const long = words.filter((w) => w.length >= 3);
+    const short = words.filter((w) => w.length === 2);
+    const fields = 'p.id, p.title, p.icon, p.body, p.review_days, p.checked_at, p.created_at, s.name space';
+    const visible = `p.trashed_at IS NULL AND p.is_template = 0 AND p.space_id IN (${marks(allowed.length)})`;
+    const rows = long.length ? this.db.all<any>(`SELECT ${fields} FROM pages_fts f JOIN pages p ON p.n = f.rowid JOIN spaces s ON s.id = p.space_id
+      WHERE pages_fts MATCH ? AND ${visible} ORDER BY bm25(pages_fts, 6.0, 1.0) LIMIT ${limit}`, long.map((w) => `"${w}"`).join(' OR '), ...allowed) : [];
+    // A two-letter acronym is too short for the trigram index. Match it as a whole word.
+    if (short.length && rows.length < limit) {
+      const matches = short.map(() => "(' ' || (p.title || ' ' || p.body) || ' ') GLOB ?").join(' OR ');
+      const extra = this.db.all<any>(`SELECT ${fields} FROM pages p JOIN spaces s ON s.id = p.space_id
+        WHERE ${visible} AND (${matches}) LIMIT ${limit}`, ...allowed, ...short.map((w) => `*[^A-Za-z0-9]${w.toUpperCase()}[^A-Za-z0-9]*`));
+      const seen = new Set(rows.map((r) => r.id));
+      rows.push(...extra.filter((r) => !seen.has(r.id)).slice(0, limit - rows.length));
+    }
     return rows.map((r) => ({ id: r.id as string, title: r.title as string, icon: r.icon as string, space: r.space as string, due: freshness(r).state === 'due', text: excerpt(r.body, words, 3500) }));
   }
 
@@ -553,7 +569,7 @@ export class Pages {
   }
 }
 
-const COMMON = new Set('about above after again also been before being below between both cannot come could does doing done down each find from have having here into just know like made make many more most much must need only other over same should some such take tell than that their them then there these they this those through under until very want were what when where which while will with would your'.split(' '));
+const COMMON = new Set('all any new now off one out own per say see set two way yes and are but can did for get had has her him his how its may not our she the too use was who why you about above after again also been before being below between both cannot come could does doing done down each find from have having here into just know like made make many more most much must need only other over same should some such take tell than that their them then there these they this those through under until very want were what when where which while will with would your'.split(' '));
 
 /** The parts of a long page that hold the most of these words, in their original order. */
 export function excerpt(body: string, words: string[], max: number): string {
