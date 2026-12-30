@@ -308,6 +308,17 @@ try {
     await olga.locator('.row', { hasText: '#docs' }).waitFor();
     await olga.getByRole('button', { name: 'Test' }).click();
     await wait(() => said.some((m) => /Olga Moreau/.test(m.text)), 'chat message');
+    await olga.locator('.row', { hasText: '#docs' }).getByRole('button', { name: 'Edit' }).click();
+    const dialog = olga.getByRole('dialog', { name: 'Edit #docs' });
+    assert.equal(await dialog.getByLabel('New webhook address').inputValue(), '', 'the old address is not shown');
+    await dialog.getByLabel('Name').fill('#news');
+    await dialog.getByLabel('A comment').uncheck();
+    await shot(olga, 'edit-chat');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await olga.locator('.row', { hasText: '#news' }).getByRole('button', { name: 'Edit' }).click();
+    assert.equal(await olga.getByRole('dialog').getByLabel('A comment').isChecked(), false);
+    assert.equal(await olga.getByRole('dialog').getByLabel('A new page').isChecked(), true);
+    await olga.keyboard.press('Escape');
     await olga.goto(`${base}/settings/people`);
     await olga.getByLabel('Group name').fill('Finance');
     await olga.getByRole('button', { name: 'Create group' }).click();
