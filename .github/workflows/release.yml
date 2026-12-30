@@ -1,6 +1,9 @@
 name: Release
 on:
   push: { tags: ["v*"] }
+  workflow_dispatch: # starts it by hand, for when GitHub misses the tag
+    inputs:
+      tag: { description: "The version tag, such as v0.2.0", required: true }
 permissions: { contents: read }
 jobs:
   test:
@@ -10,9 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: { contents: write, packages: write, id-token: write }
-    env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.ref_name }}" }
+    env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag || github.ref_name }}" }
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.tag || github.ref_name }}" }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm, registry-url: "https://registry.npmjs.org" }
       - name: The tag matches the version
@@ -37,7 +41,7 @@ jobs:
         with:
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: "ghcr.io/${{ github.repository }}:latest,ghcr.io/${{ github.repository }}:${{ github.ref_name }}"
+          tags: "ghcr.io/${{ github.repository }}:latest,ghcr.io/${{ github.repository }}:${{ inputs.tag || github.ref_name }}"
           labels: "org.opencontainers.image.source=https://github.com/${{ github.repository }}"
       - name: npm, once the repository has an NPM_TOKEN secret
         env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
