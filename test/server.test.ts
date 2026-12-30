@@ -1,0 +1,448 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { Db } from '../src/server/db.ts';
+import { backup } from '../src/server/files.ts';
+import { merge } from '../src/server/pages.ts';
+import { freshness, pageLinks, setTask, smallestEdit } from '../src/shared/text.ts';
+import { Typist, type Who, until, wiki } from './helpers.ts';
+
+type Wiki = Awaited<ReturnType<typeof wiki>>;
+
+describe('getting in', () => {
+  let w: Wiki;
+  before(async () => { w = await wiki(); });
+  after(() => w.stop());
+
+  it('can only be set up once, and only with the code', async () => {
+    assert.equal((await w.nobody.post('/setup', { code: w.app.setupCode, team: 'x', name: 'x', email: 'x@x', password: 'long enough password' })).status, 409);
+  });
+  it('keeps everyone else out', async () => {
+    for (const p of ['/home', '/people', `/spaces/${w.team}/tree`, '/search?q=page', '/stream', '/activity', '/keys']) assert.equal((await w.nobody.get(p)).status, 401, p);
+    assert.deepEqual((await w.nobody.get('/me')).data, { team: 'Test', signedOut: true });
+  });
+  it('gives the same answer for a wrong password and an unknown email', async () => {
+    const a = await w.nobody.post('/login', { email: 'olga@example.com', password: 'wrong wrong wrong' });
+    const b = await w.nobody.post('/login', { email: 'ghost@example.com', password: 'wrong wrong wrong' });
+    assert.equal(a.status, 401);
+    assert.deepEqual(a, b);
+  });
+  it('slows down password guessing', async () => {
+    let last = 0;
+    for (let i = 0; i < 12; i++) last = (await w.nobody.post('/login', { email: 'guess@example.com', password: `guess number ${i}` })).status;
+    assert.equal(last, 429);
+  });
+  it('refuses changes sent from another website', async () => {
+    const r = await w.owner.raw('/api/pages', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', origin: 'https://evil.example' } });
+    assert.equal(r.status, 403);
+    await assert.rejects(new Typist(w.base, await w.page(w.owner), w.owner.cookie, 'https://evil.example').ready, /403/);
+  });
+  it('uses each invite once', async () => {
+    const { data } = await w.owner.post('/invites', { role: 'member' });
+    const token = data.link.split('/').pop();
+    assert.equal((await w.nobody.post(`/invite/${token}`, { name: 'One', email: 'one@example.com', password: w.password })).status, 200);
+    assert.equal((await w.nobody.post(`/invite/${token}`, { name: 'Two', email: 'two@example.com', password: w.password })).status, 404);
+  });
+  it('signs a removed person out everywhere, at once', async () => {
+    const them = await w.invite('Rita Removed');
+    const page = await w.page(them);
+    const typist = new Typist(w.base, page, them.cookie);
+    await typist.ready;
+    const key = w.as({ authorization: `Bearer ${await w.key(them, 'write')}` });
+    assert.equal((await key.get('/home')).status, 200);
+    await w.owner.patch(`/people/${await w.id(them)}`, { disabled: true });
+    assert.equal(await typist.closed, 4401);
+    assert.equal((await them.get('/home')).status, 401);
+    assert.equal((await key.get('/home')).status, 401);
+    assert.equal((await w.nobody.post('/login', { email: 'rita@example.com', password: w.password })).status, 401);
+  });
+  it('does not let admins touch the owner, or members use admin tools', async () => {
+    const admin = await w.invite('Adam Admin', 'admin');
+    const member = await w.invite('Mia Member');
+    const ownerId = await w.id(w.owner);
+    assert.equal((await admin.patch(`/people/${ownerId}`, { disabled: true })).status, 403);
+    assert.equal((await admin.patch(`/people/${await w.id(member)}`, { role: 'admin' })).status, 403);
+    assert.equal((await admin.post('/invites', { role: 'admin' })).status, 403);
+    for (const [m, p] of [['get', '/activity'], ['get', '/invites'], ['post', '/invites']] as const) assert.equal((await member[m](p, m === 'post' ? { role: 'member' } : undefined)).status, 403, p);
+  });
+});
+
+describe('who can see what', () => {
+  let w: Wiki, member: Who, admin: Who, guest: Who, secretSpace: string, secret: string, file: string, open: string;
+  before(async () => {
+    w = await wiki();
+    [member, admin, guest] = [await w.invite('Mia Member'), await w.invite('Adam Admin', 'admin'), await w.invite('Gus Guest', 'guest')];
+    secretSpace = (await w.owner.post('/spaces', { name: 'Board', private: true })).data.id;
+    open = await w.page(w.owner, { title: 'Open page' });
+    secret = await w.page(w.owner, { space: secretSpace, title: 'Zebra salaries', body: `hippopotamus numbers, see [open](/p/${open})` });
+    file = (await (await w.owner.raw(`/api/pages/${secret}/files?name=pay.png`, { method: 'POST', body: 'fake' })).json()).url;
+  });
+  after(() => w.stop());
+
+  it('hides a private space from everyone who was not added, admins included', async () => {
+    for (const who of [member, admin, guest]) {
+      assert.ok(!(await who.get('/me')).data.spaces.some((s: any) => s.id === secretSpace));
+      for (const p of [`/pages/${secret}`, `/pages/${secret}/history`, `/pages/${secret}/comments`, `/pages/${secret}/suggestions`, `/spaces/${secretSpace}/tree`, `/spaces/${secretSpace}/members`, `/spaces/${secretSpace}/export`]) assert.equal((await who.get(p)).status, 404, p);
+      assert.equal((await who.raw(file)).status, 404);
+      assert.deepEqual((await who.get('/search?q=hippopotamus')).data, []);
+      assert.deepEqual((await who.get('/search?q=zebra')).data, []);
+      assert.ok(!JSON.stringify((await who.get('/home')).data).includes('Zebra'));
+      assert.ok(!JSON.stringify((await who.get('/care')).data).includes('Zebra'));
+      await assert.rejects(new Typist(w.base, secret, who.cookie).ready, /404/);
+      for (const r of [await who.patch(`/pages/${secret}`, { title: 'x' }), await who.del(`/pages/${secret}`), await who.put(`/pages/${secret}/body`, { body: 'x' }), await who.post(`/pages/${secret}/comments`, { body: 'x' }), await who.post(`/pages/${secret}/move`, { space: w.team }), await who.post('/pages', { space: secretSpace, title: 'x' }), await who.post('/pages', { space: w.team, title: 'x', from: secret })]) assert.notEqual(r.status, 200);
+    }
+    assert.deepEqual((await member.get(`/pages/${open}`)).data.linkedFrom, []);
+    assert.equal((await w.owner.get(`/pages/${open}`)).data.linkedFrom.length, 1);
+  });
+  it('shows a guest only the spaces they were added to', async () => {
+    assert.deepEqual((await guest.get('/me')).data.spaces, []);
+    assert.equal((await guest.get(`/pages/${open}`)).status, 404);
+    await w.owner.put(`/spaces/${w.team}/members/${await w.id(guest)}`, { role: 'view' });
+    assert.equal((await guest.get(`/pages/${open}`)).data.canEdit, false);
+    assert.equal((await guest.patch(`/pages/${open}`, { title: 'x' })).status, 403);
+    assert.equal((await guest.post('/spaces', { name: 'x' })).status, 403);
+  });
+  it('takes effect the moment access is removed', async () => {
+    const id = await w.id(member);
+    await w.owner.put(`/spaces/${secretSpace}/members/${id}`, { role: 'edit' });
+    assert.equal((await member.get('/search?q=hippopotamus')).data.length, 1);
+    const typist = new Typist(w.base, secret, member.cookie);
+    await typist.ready;
+    await w.owner.put(`/spaces/${secretSpace}/members/${id}`, { role: null });
+    assert.equal(await typist.closed, 4403);
+    assert.deepEqual((await member.get('/search?q=hippopotamus')).data, []);
+    assert.equal((await member.raw(file)).status, 404);
+  });
+  it('ignores typing from people who can only read', async () => {
+    const typist = new Typist(w.base, open, guest.cookie);
+    await typist.ready;
+    typist.text.insert(0, 'VANDAL ');
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.ok(!(await w.owner.get(`/pages/${open}`)).data.body.includes('VANDAL'));
+    typist.stop();
+  });
+  it('always leaves someone in charge of a space', async () => {
+    assert.equal((await w.owner.put(`/spaces/${secretSpace}/members/${await w.id(w.owner)}`, { role: null })).status, 400);
+    assert.equal((await w.owner.get(`/spaces/${secretSpace}/tree`)).status, 200);
+  });
+});
+
+describe('pages', () => {
+  let w: Wiki;
+  before(async () => { w = await wiki(); });
+  after(() => w.stop());
+  const titles = async (parent: string | null) => (await w.owner.get(`/spaces/${w.team}/tree`)).data.filter((n: any) => n.parent === parent).map((n: any) => n.title);
+
+  it('moves a whole branch without touching the pages under it', async () => {
+    const a = await w.page(w.owner, { title: 'A' });
+    const b = await w.page(w.owner, { title: 'B' });
+    w.db.tx(() => { for (let i = 0; i < 3000; i++) w.app.pages.create({ user: w.db.get<any>('SELECT * FROM users LIMIT 1'), via: 'web', scope: 'full' }, { space: w.team, parent: a, title: `Child ${i}` }); });
+    const before = w.db.get<any>('SELECT max(updated_at) t, count(*) c FROM pages WHERE parent_id = ?', a);
+    const t = performance.now();
+    assert.equal((await w.owner.post(`/pages/${a}/move`, { parent: b })).status, 200);
+    assert.ok(performance.now() - t < 500, 'moving 3,000 pages is quick');
+    assert.deepEqual(w.db.get<any>('SELECT max(updated_at) t, count(*) c FROM pages WHERE parent_id = ?', a), before);
+    assert.equal((await w.owner.post(`/pages/${b}/move`, { parent: a })).status, 400, 'not inside itself');
+    assert.equal((await w.owner.post(`/pages/${b}/move`, { parent: b })).status, 400);
+  });
+  it('keeps the order you drag pages into, however often', async () => {
+    const top = await w.page(w.owner, { title: 'Order' });
+    const ids = [];
+    for (const t of ['1', '2', '3', '4']) ids.push(await w.page(w.owner, { title: t, parent: top }));
+    await w.owner.post(`/pages/${ids[3]}/move`, { parent: top, before: ids[0] });
+    assert.deepEqual(await titles(top), ['4', '1', '2', '3']);
+    for (let i = 0; i < 70; i++) await w.owner.post(`/pages/${ids[i % 2 ? 1 : 2]}/move`, { parent: top, before: ids[i % 2 ? 2 : 1] });
+    assert.deepEqual(await titles(top), ['4', '1', '2', '3']);
+  });
+  it('trashes and puts back a branch, leaving earlier trash alone', async () => {
+    const a = await w.page(w.owner, { title: 'Top' });
+    const b = await w.page(w.owner, { title: 'Mid', parent: a });
+    const c = await w.page(w.owner, { title: 'Old', parent: b });
+    await w.owner.del(`/pages/${c}`);
+    await w.owner.del(`/pages/${a}`);
+    assert.deepEqual((await w.owner.get('/search?q=Mid')).data, []);
+    await w.owner.post(`/pages/${a}/restore`);
+    assert.deepEqual(await titles(a), ['Mid']);
+    assert.deepEqual(await titles(b), []);
+    await w.owner.del(`/pages/${a}`);
+    assert.equal((await w.owner.del(`/pages/${a}/forever`)).status, 200);
+    assert.equal((await w.owner.get(`/pages/${b}`)).status, 404);
+  });
+  it('keeps every version and can go back', async () => {
+    const p = await w.page(w.owner, { body: 'one' });
+    await w.owner.put(`/pages/${p}/body`, { body: 'two' });
+    await w.owner.put(`/pages/${p}/body`, { body: 'three' });
+    const h = (await w.owner.get(`/pages/${p}/history`)).data;
+    assert.equal(h.length, 3);
+    await w.owner.post(`/pages/${p}/history/${h[2].id}`);
+    assert.equal((await w.owner.get(`/pages/${p}`)).data.body, 'one');
+    assert.equal((await w.owner.get(`/pages/${p}/history`)).data.length, 4);
+  });
+  it('finds words in any language, short words, tags and near misses', async () => {
+    const p = await w.page(w.owner, { title: '会議の議事録', body: '来週の予定について話し合いました。Über große Größe. Go is fun.' });
+    await w.page(w.owner, { title: 'Onboarding checklist', body: '100% "quoted" AND (odd) * text:' });
+    const find = async (q: string) => (await w.owner.get(`/search?q=${encodeURIComponent(q)}`)).data.map((r: any) => r.title);
+    assert.deepEqual(await find('議事録'), ['会議の議事録']);
+    assert.deepEqual(await find('予定に'), ['会議の議事録']);
+    assert.deepEqual(await find('会議'), ['会議の議事録']);
+    assert.deepEqual(await find('GRÖSSE'.toLowerCase()), []);
+    assert.deepEqual(await find('GROßE'), ['会議の議事録']);
+    assert.deepEqual(await find('onbaording checklst'), ['Onboarding checklist'], 'typing mistakes');
+    for (const nasty of ['"', '*', 'a" OR title:"b', 'NEAR(', '100%', '(odd)', 'text:', "'; DROP TABLE pages; --", '\\', '_'.repeat(5)]) assert.equal((await w.owner.get(`/search?q=${encodeURIComponent(nasty)}`)).status, 200, nasty);
+    assert.deepEqual(await find('100%'), ['Onboarding checklist']);
+    await w.owner.patch(`/pages/${p}`, { tags: ['#Weekly', 'weekly', 'notes'] });
+    assert.deepEqual((await w.owner.get('/search?tag=weekly')).data.map((r: any) => r.title), ['会議の議事録']);
+  });
+  it('reports links that go nowhere, and shows who links here', async () => {
+    const target = await w.page(w.owner, { title: 'Target' });
+    const from = await w.page(w.owner, { title: 'From', body: `[t](/p/${target}) and [[Target]] and [[Nowhere Land]] and \`[[code]]\`` });
+    assert.deepEqual((await w.owner.get(`/pages/${target}`)).data.linkedFrom.map((l: any) => l.id), [from]);
+    const broken = async () => (await w.owner.get('/care')).data.broken.find((b: any) => b.id === from)?.missing;
+    assert.deepEqual(await broken(), ['Nowhere Land']);
+    await w.owner.del(`/pages/${target}`);
+    assert.equal((await broken()).length, 3);
+  });
+  it('stamps pages, and reminds the person who looks after them', async () => {
+    const member = await w.invite('Kai Keeper');
+    const p = await w.page(w.owner, { title: 'Policy' });
+    await w.owner.patch(`/pages/${p}`, { owner: await w.id(member), reviewDays: 30 });
+    assert.equal((await w.owner.get(`/pages/${p}`)).data.fresh.state, 'ok');
+    w.db.run('UPDATE pages SET checked_at = ? WHERE id = ?', Date.now() - 31 * 86_400_000, p);
+    w.app.pages.remind();
+    w.app.pages.remind();
+    assert.deepEqual((await member.get('/notices')).data.map((n: any) => n.kind), ['due'], 'told once');
+    assert.ok((await w.owner.get('/care')).data.due.some((d: any) => d.id === p));
+    await member.post(`/pages/${p}/check`);
+    assert.equal((await w.owner.get(`/pages/${p}`)).data.fresh.state, 'ok');
+  });
+  it('mentions people in comments, and only their author can edit them', async () => {
+    const m = await w.invite('Noor Najjar');
+    const p = await w.page(w.owner);
+    const { data } = await w.owner.post(`/pages/${p}/comments`, { body: 'Hey @Noor Najjar, look', quote: 'some words' });
+    assert.equal((await m.get('/notices')).data[0].kind, 'mention');
+    assert.equal((await m.patch(`/comments/${data.id}`, { body: 'changed' })).status, 403);
+    await m.post(`/pages/${p}/comments`, { body: 'Reply', thread: data.id });
+    assert.equal((await w.owner.get('/notices')).data[0].kind, 'reply');
+  });
+});
+
+describe('writing together', () => {
+  let w: Wiki, member: Who;
+  before(async () => { w = await wiki(); member = await w.invite('Mia Member'); });
+  after(() => w.stop());
+
+  it('merges what two people type at the same moment', async () => {
+    const p = await w.page(w.owner, { body: 'start\nend' });
+    const [a, b] = [new Typist(w.base, p, w.owner.cookie), new Typist(w.base, p, member.cookie)];
+    await Promise.all([a.ready, b.ready]);
+    for (let i = 0; i < 40; i++) { a.text.insert(0, 'a'); b.text.insert(b.text.length, 'b'); if (i % 7 === 0) await new Promise((r) => setTimeout(r, 1)); }
+    await until(() => a.text.toString() === b.text.toString() && a.text.length === 89, 'both see the same');
+    await until(async () => (w.db.get<any>('SELECT body FROM pages WHERE id = ?', p)).body === a.text.toString(), 'stored');
+    assert.equal(a.text.toString(), `${'a'.repeat(40)}start\nend${'b'.repeat(40)}`);
+    a.stop(); b.stop();
+  });
+  it('lets a script change a page while someone types, without losing a letter', async () => {
+    const p = await w.page(w.owner, { body: 'first line\nmiddle\nlast line' });
+    const a = new Typist(w.base, p, w.owner.cookie);
+    await a.ready;
+    const key = w.as({ authorization: `Bearer ${await w.key(member, 'write')}` });
+    a.text.insert(0, 'typed ');
+    await until(async () => (await key.get(`/pages/${p}`)).data.body.startsWith('typed'), 'typing arrives');
+    const now = (await key.get(`/pages/${p}`)).data.body;
+    await key.put(`/pages/${p}/body`, { body: now.replace('last line', 'LAST LINE') });
+    a.text.insert(a.text.toString().indexOf('middle'), 'more ');
+    await until(() => a.text.toString() === 'typed first line\nmore middle\nLAST LINE', 'both changes are there');
+    a.stop();
+    await until(async () => (w.db.get<any>('SELECT body FROM pages WHERE id = ?', p)).body.includes('more'), 'stored');
+    const via = (await w.owner.get(`/pages/${p}/history`)).data.map((h: any) => h.via);
+    assert.ok(via.includes('api') && via.includes('web'));
+  });
+  it('tells the editor when its words are stored', async () => {
+    const p = await w.page(w.owner);
+    const a = new Typist(w.base, p, w.owner.cookie);
+    await a.ready;
+    a.text.insert(0, 'hello');
+    await until(() => a.saved > 0, 'saved message');
+    assert.equal(w.db.get<any>('SELECT body FROM pages WHERE id = ?', p).body, 'hello');
+    a.stop();
+  });
+  it('disconnects editors when the page is trashed', async () => {
+    const p = await w.page(w.owner);
+    const a = new Typist(w.base, p, member.cookie);
+    await a.ready;
+    await w.owner.del(`/pages/${p}`);
+    assert.equal(await a.closed, 4403);
+  });
+});
+
+describe('suggestions', () => {
+  let w: Wiki, ai: Who;
+  before(async () => { w = await wiki(); ai = w.as({ authorization: `Bearer ${await w.key(w.owner, 'suggest')}` }); });
+  after(() => w.stop());
+
+  it('changes nothing until a person accepts, and keeps edits made since', async () => {
+    const p = await w.page(w.owner, { body: 'alpha\n\nbeta\n\ngamma\n\ndelta\n\nepsilon' });
+    assert.equal((await ai.put(`/pages/${p}/body`, { body: 'x' })).status, 403);
+    const s = await ai.post(`/pages/${p}/suggestions`, { body: 'alpha\n\nBETA\n\ngamma\n\ndelta\n\nepsilon', note: 'Louder' });
+    assert.equal(s.status, 200);
+    assert.ok((await w.owner.get(`/pages/${p}`)).data.body.includes('beta'));
+    await w.owner.put(`/pages/${p}/body`, { body: 'alpha\n\nbeta\n\ngamma\n\ndelta\n\nepsilon and more' });
+    assert.equal((await ai.post(`/suggestions/${s.data.id}/accept`)).status, 403, 'a key cannot accept its own idea');
+    assert.equal((await w.owner.post(`/suggestions/${s.data.id}/accept`)).status, 200);
+    assert.equal((await w.owner.get(`/pages/${p}`)).data.body, 'alpha\n\nBETA\n\ngamma\n\ndelta\n\nepsilon and more');
+  });
+  it('says so when the same words have changed since', async () => {
+    const p = await w.page(w.owner, { body: 'the old line' });
+    const s = await ai.post(`/pages/${p}/suggestions`, { body: 'the suggested line' });
+    await w.owner.put(`/pages/${p}/body`, { body: 'a very different line' });
+    assert.equal((await w.owner.post(`/suggestions/${s.data.id}/accept`)).status, 409);
+    assert.equal((await w.owner.get(`/pages/${p}`)).data.body, 'a very different line');
+    assert.equal((await w.owner.post(`/suggestions/${s.data.id}/decline`)).status, 200);
+  });
+  it('keeps keys to what they may do', async () => {
+    const p = await w.page(w.owner);
+    const read = w.as({ authorization: `Bearer ${await w.key(w.owner, 'read')}` });
+    const write = w.as({ authorization: `Bearer ${await w.key(w.owner, 'write')}` });
+    assert.equal((await read.get(`/pages/${p}`)).status, 200);
+    for (const r of [await read.post(`/pages/${p}/suggestions`, { body: 'x' }), await read.post(`/pages/${p}/comments`, { body: 'x' }), await write.post('/invites', { role: 'member' }), await write.post('/keys', { name: 'x', scope: 'write' }), await write.patch(`/spaces/${w.team}`, { name: 'x' }), await write.post(`/pages/${p}/shares`, {}), await write.post(`/pages/${p}/check`), await write.get('/activity'), await write.patch('/me', { name: 'x' })]) assert.equal(r.status, 403);
+    assert.equal((await w.as({ authorization: 'Bearer qh_nope' }).get('/home')).status, 401);
+  });
+});
+
+describe('files, public links, import and export', () => {
+  let w: Wiki;
+  before(async () => { w = await wiki({ maxUploadMb: 1 }); });
+  after(() => w.stop());
+  const upload = async (page: string, name: string, body: string | Uint8Array<ArrayBuffer>) => w.owner.raw(`/api/pages/${page}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body });
+
+  it('never lets an uploaded file run as part of the site', async () => {
+    const p = await w.page(w.owner);
+    const svg = await (await upload(p, 'x.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')).json();
+    const r = await w.owner.raw(svg.url);
+    assert.match(r.headers.get('content-security-policy')!, /^sandbox; default-src 'none'/);
+    const html = await (await upload(p, '../../evil.html', '<script>alert(1)</script>')).json();
+    assert.ok(!html.url.includes('..'));
+    const h = await w.owner.raw(html.url);
+    assert.equal(h.headers.get('content-type'), 'application/octet-stream');
+    assert.match(h.headers.get('content-disposition')!, /^attachment/);
+    assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal((await upload(p, 'big.bin', new Uint8Array(1_100_000))).status, 413);
+  });
+  it('shares exactly what was shared', async () => {
+    const top = await w.page(w.owner, { title: 'Public', body: 'hello world' });
+    const kid = await w.page(w.owner, { title: 'Kid', parent: top });
+    const other = await w.page(w.owner, { title: 'Private' });
+    const mine = await (await upload(top, 'a.png', 'x')).json();
+    const theirs = await (await upload(other, 'b.png', 'x')).json();
+    const one = (await w.owner.post(`/pages/${top}/shares`, {})).data.link.split('/').pop();
+    assert.equal((await w.nobody.get(`/shared/${one}`)).data.page.body, 'hello world');
+    assert.equal((await w.nobody.get(`/shared/${one}?page=${kid}`)).status, 404, 'subpages were not included');
+    const all = (await w.owner.post(`/pages/${top}/shares`, { subpages: true })).data.link.split('/').pop();
+    assert.equal((await w.nobody.get(`/shared/${all}?page=${kid}`)).status, 200);
+    assert.equal((await w.nobody.get(`/shared/${all}?page=${other}`)).status, 404);
+    assert.equal((await w.nobody.raw(`/s/${all}${mine.url}`)).status, 200);
+    assert.equal((await w.nobody.raw(`/s/${all}${theirs.url}`)).status, 404);
+    assert.equal((await w.nobody.raw(mine.url)).status, 401);
+    assert.deepEqual((await w.owner.get(`/pages/${top}/shares`)).data.map((s: any) => [s.id, s.subpages, s.password, s.by]).sort(), [[one, false, false, 'Olga Owner'], [all, true, false, 'Olga Owner']].sort());
+    await w.owner.del(`/shares/${one}`);
+    assert.equal((await w.nobody.get(`/shared/${one}`)).status, 404);
+    w.db.run('UPDATE shares SET expires_at = 1 WHERE id = ?', all);
+    assert.equal((await w.nobody.get(`/shared/${all}`)).status, 404, 'expired');
+  });
+  it('asks for the password first', async () => {
+    const p = await w.page(w.owner, { body: 'classified' });
+    const id = (await w.owner.post(`/pages/${p}/shares`, { password: 'open sesame' })).data.link.split('/').pop();
+    const locked = await w.nobody.get(`/shared/${id}`);
+    assert.equal(locked.status, 401);
+    assert.ok(!JSON.stringify(locked.data).includes('classified'));
+    assert.equal((await w.nobody.post(`/shared/${id}`, { password: 'wrong' })).status, 401);
+    const r = await w.nobody.raw(`/api/shared/${id}`, { method: 'POST', body: '{"password":"open sesame"}', headers: { 'content-type': 'application/json' } });
+    assert.equal((await w.as({ cookie: r.headers.get('set-cookie')!.split(';')[0]! }).get(`/shared/${id}`)).data.page.body, 'classified');
+    assert.equal((await w.as({ cookie: `qs_${id}=guess` }).get(`/shared/${id}`)).status, 401);
+  });
+  it('brings in a folder of notes with its links and pictures', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Imported' })).data.id;
+    const zip = zipSync({
+      'Vault/Home.md': strToU8('# Home\n\nSee [guide](Guides/Setup%20Guide.md), [[Setup Guide|the guide]], [[Missing]] and ![pic](img/cat.png)\n'),
+      'Vault/img/cat.png': strToU8('PNG'),
+      'Vault/Guides/index.md': strToU8('All guides'),
+      'Vault/Guides/Setup Guide.md': strToU8('---\ntitle: "Setup Guide"\ntags: [ops, how-to]\n---\nBack to [home](../Home.md#top)\n'),
+      'Vault/Tasks 0123456789abcdef0123456789abcdef.md': strToU8('- [ ] one'),
+      '__MACOSX/Vault/Home.md': strToU8('junk'),
+    });
+    const r = await w.owner.raw(`/api/spaces/${space}/import`, { method: 'POST', body: zip as Uint8Array<ArrayBuffer> });
+    assert.deepEqual(await r.json(), { pages: 4, files: 1, skipped: [] });
+    const tree = (await w.owner.get(`/spaces/${space}/tree`)).data;
+    const at = (t: string) => tree.find((n: any) => n.title === t);
+    assert.equal(at('Setup Guide').parent, at('Guides').id);
+    assert.ok(at('Tasks'));
+    const home = (await w.owner.get(`/pages/${at('Home').id}`)).data;
+    assert.match(home.body, new RegExp(`^See \\[guide\\]\\(/p/${at('Setup Guide').id}\\), \\[the guide\\]\\(/p/${at('Setup Guide').id}\\), \\[\\[Missing\\]\\] and !\\[pic\\]\\(/files/\\w+/cat.png\\)`));
+    assert.deepEqual((await w.owner.get(`/pages/${at('Setup Guide').id}`)).data.tags, ['how-to', 'ops']);
+
+    const out = unzipSync(new Uint8Array(await (await w.owner.raw(`/api/spaces/${space}/export`)).arrayBuffer()));
+    assert.ok(out['Guides/Setup Guide.md']);
+    const again = (await w.owner.post('/spaces', { name: 'Again' })).data.id;
+    await w.owner.raw(`/api/spaces/${again}/import`, { method: 'POST', body: zipSync(out) as Uint8Array<ArrayBuffer> });
+    const second = (await w.owner.get(`/spaces/${again}/tree`)).data;
+    assert.deepEqual(second.map((n: any) => n.title).sort(), tree.map((n: any) => n.title).sort());
+    const home2 = (await w.owner.get(`/pages/${second.find((n: any) => n.title === 'Home').id}`)).data.body;
+    assert.match(home2, new RegExp(`\\(/p/${second.find((n: any) => n.title === 'Setup Guide').id}\\).*!\\[pic\\]\\(/files/`));
+  });
+  it('refuses a zip it cannot read, and changes nothing', async () => {
+    const n = w.db.get<any>('SELECT count(*) c FROM pages').c;
+    for (const body of ['not a zip', zipSync({ 'a.txt': strToU8('x') }) as Uint8Array<ArrayBuffer>]) assert.equal((await w.owner.raw(`/api/spaces/${w.team}/import`, { method: 'POST', body })).status, 400);
+    assert.equal(w.db.get<any>('SELECT count(*) c FROM pages').c, n);
+  });
+  it('makes a backup that opens as a complete wiki', async () => {
+    const p = await w.page(w.owner, { body: 'keep me' });
+    const f = await (await upload(p, 'keep.txt', 'file text')).json();
+    const dir = join(mkdtempSync(join(tmpdir(), 'qh-b-')), 'copy');
+    backup(w.db, dir);
+    assert.throws(() => backup(w.db, dir), /already holds a backup/);
+    const copy = new Db(dir);
+    assert.equal(copy.get<any>('SELECT body FROM pages WHERE id = ?', p).body, 'keep me');
+    assert.equal(copy.all<any>("SELECT rowid FROM pages_fts WHERE pages_fts MATCH ?", '"keep me"').length, 1);
+    assert.equal(readFileSync(join(dir, 'files', f.id), 'utf8'), 'file text');
+    copy.close();
+    rmSync(join(dir, '..'), { recursive: true });
+  });
+});
+
+describe('small parts', () => {
+  it('finds the smallest edit, never cutting an emoji in half', () => {
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+    const alphabet = ['a', 'b', '😀', '😁', '\n', '日'];
+    for (let i = 0; i < 5000; i++) {
+      const mk = () => Array.from({ length: rnd(8) }, () => alphabet[rnd(alphabet.length)]).join('');
+      const [x, y] = [mk(), mk()];
+      const e = smallestEdit(x, y);
+      const out = e ? x.slice(0, e.at) + e.insert + x.slice(e.at + e.remove) : x;
+      assert.equal(out, y);
+      if (e) for (const part of [e.insert, x.slice(0, e.at), x.slice(e.at + e.remove)]) assert.ok(part.isWellFormed(), JSON.stringify([x, y, e]));
+    }
+  });
+  it('finds page links but not ones inside code', () => {
+    assert.deepEqual(pageLinks('[a](/p/abc) [[Title#part|label]] [a](/p/abc)\n```\n[[no]]\n```\n`[[nor this]]` [[Yes]]'), [{ id: 'abc' }, { title: 'Title' }, { title: 'Yes' }]);
+  });
+  it('ticks the right task, skipping ones inside code', () => {
+    const md = '- [ ] a\n```\n- [ ] code\n```\n> 1. [x] b\n  - [ ] c';
+    assert.equal(setTask(md, 1, false), md.replace('[x]', '[ ]'));
+    assert.equal(setTask(md, 2, true), md.replace(/\[ \] c$/, '[x] c'));
+    assert.equal(setTask(md, 3, true), null);
+  });
+  it('knows when a page is due', () => {
+    const d = 86_400_000;
+    const at = (days: number, age: number) => freshness({ review_days: days, checked_at: 0, created_at: 0 }, age * d).state;
+    assert.deepEqual([at(30, 1), at(30, 24), at(30, 30)], ['ok', 'soon', 'due']);
+    assert.equal(freshness({ review_days: null, checked_at: null, created_at: 0 }).state, 'none');
+  });
+  it('merges edits to different parts and refuses to guess', () => {
+    assert.equal(merge('a\nb\nc\nd\ne\nf\ng', 'a\nB\nc\nd\ne\nf\ng', 'a\nb\nc\nd\ne\nf\nG'), 'a\nB\nc\nd\ne\nf\nG');
+    assert.throws(() => merge('a\nb\nc', 'a\nB\nc', 'x\ny\nz'), /changed since/);
+  });
+});

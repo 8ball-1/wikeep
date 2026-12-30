@@ -1,0 +1,83 @@
+{
+  "name": "quillhouse",
+  "version": "0.1.0",
+  "description": "A team wiki that runs as one small program. Write together live, search in any language, and let AI suggest edits you approve.",
+  "keywords": [
+    "wiki",
+    "knowledge-base",
+    "documentation",
+    "markdown",
+    "self-hosted",
+    "collaboration",
+    "mcp",
+    "sqlite",
+    "notes",
+    "team"
+  ],
+  "homepage": "https://github.com/uniqueopensource/quillhouse#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uniqueopensource/quillhouse.git"
+  },
+  "bugs": "https://github.com/uniqueopensource/quillhouse/issues",
+  "license": "MIT",
+  "author": "uniqueoss",
+  "type": "module",
+  "bin": {
+    "quillhouse": "dist/quillhouse.js"
+  },
+  "files": [
+    "dist",
+    "THIRD-PARTY-LICENSES.txt"
+  ],
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --dev",
+    "check": "tsc --noEmit",
+    "test": "node build.mjs --test && node --test --test-reporter=spec test/out/*.test.js",
+    "test:package": "node build.mjs && node test/package.mjs",
+    "test:browser": "node build.mjs && node test/browser.mjs",
+    "prepack": "node build.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/lang-yaml": "^6.1.4",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@fontsource-variable/inter": "^6.0.1",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "diff": "^10.0.1",
+    "dompurify": "^3.5.2",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.5",
+    "lib0": "^0.2.121",
+    "lucide": "^1.96.0",
+    "marked": "^18.4.5",
+    "mermaid": "^13.0.0",
+    "playwright-core": "^1.66.1",
+    "preact": "^11.3.0",
+    "typescript": "^7.1.2",
+    "ws": "^8.23.4",
+    "y-codemirror.next": "^0.3.6",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  }
+}

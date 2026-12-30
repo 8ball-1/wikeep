@@ -1,0 +1,45 @@
+import '@fontsource-variable/inter';
+import '@fontsource-variable/inter/wght-italic.css';
+import './style.css';
+import { render } from 'preact';
+import { useEffect } from 'preact/hooks';
+import { go, listen, loadMe, state, toast, use } from './lib.ts';
+import { PageView } from './page.tsx';
+import { Notices, Sidebar, Trash, openPalette } from './shell.tsx';
+import { Care, Home, Join, Login, Settings, Setup, Shared, SmallBar, SpaceScreen, applyTheme } from './screens.tsx';
+import { Overlay, Toast, close } from './ui.tsx';
+
+function Screen({ path }: { path: string }) {
+  const url = new URL(path, location.origin);
+  const [, a, b, c] = url.pathname.split('/');
+  if (a === 'p' && b) return <PageView key={b} id={b} />;
+  const [title, view] = a === 'care' ? ['Needs care', <Care />] : a === 'notices' ? ['Notices', <Notices />] : a === 'space' && b ? (c === 'trash' ? ['Trash', <Trash space={b} />] : ['Space', <SpaceScreen key={b} id={b} />]) : a === 'settings' ? ['Settings', <Settings tab={b ?? ''} />] : a === '' ? ['Home', <Home />] : ['Not found', <div class="sheet"><h1>There is nothing here</h1><button type="button" onClick={() => go('/')}>Go home</button></div>];
+  return <><SmallBar title={title as string} /><Titled title={title as string} />{view}</>;
+}
+function Titled({ title }: { title: string }) { useEffect(() => { document.title = `${title} · ${state.me?.team ?? 'Quillhouse'}`; }, [title]); return null; }
+
+function App() {
+  const me = use((s) => s.me);
+  const path = use((s) => s.path);
+  const online = use((s) => s.online);
+  const signedIn = !!me && !me.setup && !me.signedOut;
+  useEffect(() => { if (signedIn) listen(); }, [signedIn]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && state.me?.user) { e.preventDefault(); if (state.dialog) close(); else openPalette(); } };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  useEffect(() => { document.querySelector('.main')?.scrollTo(0, 0); }, [path.split('?')[0]]);
+  const url = new URL(path, location.origin);
+  const [, a, b] = url.pathname.split('/');
+  if (a === 's' && b) return <Shared id={b} page={url.searchParams.get('page') ?? ''} />;
+  if (!me) return null;
+  if (me.setup) return <Setup />;
+  if (a === 'join' && b) return <Join token={b} />;
+  if (me.signedOut) return <Login team={me.team} />;
+  return <><Sidebar /><main class="main">{!online && <div class="offline" role="status">Connection lost. Trying again…</div>}<Screen path={path} /></main></>;
+}
+
+applyTheme();
+render(<><App /><Overlay /><Toast /></>, document.getElementById('app')!);
+loadMe().catch((e) => { toast(e.message, { bad: true }); setTimeout(() => location.reload(), 5000); });

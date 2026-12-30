@@ -1,0 +1,13 @@
+services:
+  quillhouse:
+    build: .
+    restart: unless-stopped
+    ports: ["4600:4600"]
+    volumes: ["quillhouse:/data"]
+    environment:
+      # The address people type. Set this once you put it behind your own domain.
+      # QUILLHOUSE_URL: https://wiki.example.com
+      # QUILLHOUSE_BEHIND_PROXY: "1"
+      QUILLHOUSE_MAX_UPLOAD_MB: "50"
+volumes:
+  quillhouse:

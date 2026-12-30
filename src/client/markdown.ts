@@ -1,0 +1,132 @@
+import DOMPurify from 'dompurify';
+import { Marked, type Tokens } from 'marked';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const headingId = (text: string) => text.toLowerCase().replace(/<[^>]+>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
+
+const NOTES: Record<string, string> = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' };
+
+export interface RenderOptions { links?: Record<string, string | null>; filesFrom?: string; pageLink?: (id: string) => string }
+
+/** Turns page text into safe HTML. Everything passes through a sanitizer at the end, whatever the page says. */
+export function render(md: string, opts: RenderOptions = {}): string {
+  const used = new Map<string, number>();
+  const marked = new Marked({ gfm: true, breaks: true });
+  marked.use({
+    extensions: [
+      {
+        name: 'wiki', level: 'inline', start: (s) => s.indexOf('[['),
+        tokenizer(src) { const m = /^\[\[([^\[\]|\n]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]/.exec(src); return m ? { type: 'wiki', raw: m[0], to: m[1]!.trim(), label: (m[2] ?? m[1])!.trim() } : undefined; },
+        renderer(t) {
+          const [title, hash] = String(t.to).split('#') as [string, string?];
+          const id = opts.links?.[title.trim().toLowerCase()];
+          return id ? `<a href="${opts.pageLink?.(id) ?? `/p/${id}`}${hash ? `#${esc(headingId(hash))}` : ''}">${esc(t.label)}</a>` : `<a class="missing" data-create="${esc(title.trim())}" title="This page does not exist yet">${esc(t.label)}</a>`;
+        },
+      },
+      {
+        name: 'mathBlock', level: 'block', start: (s) => s.indexOf('$$'),
+        tokenizer(src) { const m = /^\$\$[ \t]*\n?((?:(?!\n[ \t]*\n)[\s\S])+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/.exec(src); return m ? { type: 'mathBlock', raw: m[0], tex: m[1]!.trim() } : undefined; },
+        renderer: (t) => `<div class="math" data-block="1">${esc(t.tex)}</div>`,
+      },
+      {
+        name: 'math', level: 'inline', start: (s) => s.indexOf('$'),
+        tokenizer(src) { const m = /^\$(?![\s$])((?:\\.|[^\\\n$])+?)(?<!\s)\$(?!\d)/.exec(src); return m ? { type: 'math', raw: m[0], tex: m[1]! } : undefined; },
+        renderer: (t) => `<span class="math">${esc(t.tex)}</span>`,
+      },
+    ],
+    renderer: {
+      heading({ tokens, depth, text }: Tokens.Heading) {
+        const base = headingId(text) || 'section';
+        const n = used.get(base) ?? 0;
+        used.set(base, n + 1);
+        const id = n ? `${base}-${n}` : base;
+        const inner = this.parser.parseInline(tokens);
+        return `<h${depth} id="s-${esc(id)}">${inner}<a class="anchor" href="#${esc(id)}" aria-label="Link to this heading">#</a></h${depth}>`;
+      },
+      code({ text, lang }: Tokens.Code) {
+        const name = /^[\w+#.-]+/.exec(lang ?? '')?.[0] ?? '';
+        if (name === 'mermaid') return `<div class="mermaid-box"><pre class="mermaid-src">${esc(text)}</pre></div>`;
+        return `<div class="code"><pre><code${name ? ` data-lang="${esc(name)}"` : ''}>${esc(text)}</code></pre></div>`;
+      },
+      blockquote({ tokens, raw }: Tokens.Blockquote) {
+        const kind = /^ {0,3}> ?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(raw)?.[1]?.toUpperCase();
+        if (!kind) return `<blockquote>${this.parser.parse(tokens)}</blockquote>`;
+        const inner = this.parser.parse(tokens).replace(/^<p>\[![A-Za-z]+\]\s*(?:<br>)?/, '<p>').replace(/^<p>\s*<\/p>/, '');
+        return `<div class="note note-${kind.toLowerCase()}"><strong>${NOTES[kind]}</strong>${inner}</div>`;
+      },
+      table({ header, rows }: Tokens.Table) {
+        const cell = (c: Tokens.TableCell, tag: string) => `<${tag}${c.align ? ` class="${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
+        return `<div class="table"><table><thead><tr>${header.map((c) => cell(c, 'th')).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => cell(c, 'td')).join('')}</tr>`).join('')}</tbody></table></div>`;
+      },
+    },
+  });
+  const dirty = marked.parse(md, { async: false });
+  const box: DocumentFragment = DOMPurify.sanitize(dirty, {
+    RETURN_DOM_FRAGMENT: true, ADD_ATTR: ['target'],
+    FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'dialog'],
+    FORBID_ATTR: ['style'], ALLOW_DATA_ATTR: true, SANITIZE_NAMED_PROPS: false,
+  })!;
+  for (const i of box.querySelectorAll('input')) { if (i.type !== 'checkbox') { i.remove(); continue; } i.disabled = true; i.closest('li')?.classList.add('task'); }
+  for (const a of box.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    const href = a.getAttribute('href')!;
+    if (/^https?:/i.test(href) && !href.startsWith(`${location.origin}/`)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; a.classList.add('out'); }
+    const inner = /^\/p\/([a-z0-9]+)/.exec(href);
+    if (inner && opts.pageLink) a.setAttribute('href', opts.pageLink(inner[1]!));
+    if (opts.filesFrom && href.startsWith('/files/')) a.setAttribute('href', opts.filesFrom + href);
+    if (/^\/files\//.test(href)) a.classList.add('file');
+  }
+  for (const m of box.querySelectorAll('img, video, audio, source')) {
+    const src = m.getAttribute('src');
+    if (opts.filesFrom && src?.startsWith('/files/')) m.setAttribute('src', opts.filesFrom + src);
+    if (m.tagName === 'IMG') m.setAttribute('loading', 'lazy');
+  }
+  const holder = document.createElement('div');
+  holder.append(box);
+  return holder.innerHTML;
+}
+
+let diagrams = 0;
+/** Colors code and draws math and diagrams, loading each tool only when a page needs it. */
+export async function enhance(el: HTMLElement, dark: boolean) {
+  const code = [...el.querySelectorAll<HTMLElement>('.code code')];
+  for (const c of code) {
+    const box = c.closest('.code')!;
+    if (box.querySelector('.copy')) continue;
+    const b = document.createElement('button');
+    b.className = 'copy';
+    b.type = 'button';
+    b.textContent = 'Copy';
+    b.onclick = () => navigator.clipboard.writeText(c.textContent ?? '').then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => { b.textContent = 'Press Ctrl C'; });
+    box.append(b);
+  }
+  const jobs: Promise<unknown>[] = [];
+  if (code.some((c) => c.dataset.lang)) {
+    jobs.push(import('highlight.js/lib/common').then(({ default: hljs }) => {
+      for (const c of code) if (c.dataset.lang && !c.dataset.done && hljs.getLanguage(c.dataset.lang)) { c.innerHTML = hljs.highlight(c.textContent ?? '', { language: c.dataset.lang, ignoreIllegals: true }).value; c.dataset.done = '1'; }
+    }));
+  }
+  const math = [...el.querySelectorAll<HTMLElement>('.math:not([data-done])')];
+  if (math.length) {
+    jobs.push(import('./math.ts').then(({ katex }) => {
+      for (const m of math) { const tex = m.textContent ?? ''; try { katex.render(tex, m, { displayMode: !!m.dataset.block, throwOnError: false, trust: false, maxExpand: 500 }); } catch { m.textContent = tex; } m.dataset.done = '1'; }
+    }));
+  }
+  const boxes = [...el.querySelectorAll<HTMLElement>('.mermaid-box:not([data-done])')];
+  if (boxes.length) {
+    jobs.push(import('mermaid').then(async ({ default: mermaid }) => {
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'inherit' });
+      for (const b of boxes) {
+        const src = b.querySelector('.mermaid-src')?.textContent ?? '';
+        b.dataset.done = '1';
+        try { b.innerHTML = (await mermaid.render(`diagram-${++diagrams}`, src)).svg; } catch (e) {
+          document.getElementById(`ddiagram-${diagrams}`)?.remove();
+          const p = document.createElement('p');
+          p.className = 'diagram-error';
+          p.textContent = `This diagram has a mistake: ${String((e as Error).message).split('\n').slice(0, 2).join(' ')}`;
+          b.prepend(p);
+        }
+      }
+    }));
+  }
+  await Promise.allSettled(jobs);
+}
