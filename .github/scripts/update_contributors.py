@@ -98,9 +98,13 @@ def collect(repo, extra):
     for user, count in merged.values():
         add(user, count)
 
+    # The short avatar address shows a blank picture for organizations, so take the owner's from the API.
+    with request(f"{API}/repos/{repo}") as resp:
+        owner = json.load(resp)["owner"]
     for login in extra:
         if login and LOGIN_RE.match(login) and login.lower() not in people:
-            add({"login": login, "type": "User"}, 1)
+            avatar = owner["avatar_url"] if login.lower() == owner["login"].lower() else None
+            add({"login": login, "avatar_url": avatar, "type": "User"}, 1)
 
     return sorted(people.values(), key=lambda p: (-p["count"], p["login"].lower()))
 
