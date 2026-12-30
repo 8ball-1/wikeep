@@ -3,8 +3,7 @@
 **A team wiki that runs as one small program.** Write together live, search in any language, and let AI suggest edits that you approve.
 
 ```
-npm install -g https://github.com/uniqueopensource/quillhouse/releases/latest/download/quillhouse.tgz
-quillhouse
+npx https://github.com/uniqueopensource/quillhouse/releases/latest/download/quillhouse.tgz
 ```
 
 That is the whole setup. There is no database to install, no search server and no cache. Everything lives in one folder you can copy.
@@ -23,24 +22,49 @@ Two things go wrong with team wikis. They are a chore to run, and their pages qu
 
 ## What you get
 
+**Writing**
 - **Live editing** with everyone's cursors. Words typed while offline are kept and sent when you are back.
-- **Search as you type** in any language, forgiving typing mistakes.
-- **Markdown**, shown as finished text while you write. Tables, tasks, code, math, diagrams, colored notes.
-- **Spaces** that are open, read-only or private. Private means private: admins cannot see inside either.
-- **Full history**, with edits made using AI clearly marked. Go back to any version.
-- **Comments** on selected words, replies and @mentions.
-- **Public links** with an end date and a password if you want one.
-- **Needs care**: one list of overdue pages, broken links and edits waiting for an answer.
-- **Your pages stay yours.** Import a zip of Markdown, export everything the same way, any time.
-- Templates, tags, starred pages, dark mode, phone layout.
+- **Markdown**, shown as finished text while you write. Tables, tasks, code, math and colored notes.
+- **Drawings, charts, boards and diagrams** inside a page. Drawings stay editable.
+- **Slides and PDF** from any page. A PDF can include every page inside it, with a list of contents.
+- Templates, tags, and drag and drop to move pages.
 
-![Home](docs/home.png)
+![A chart and a board inside a page](docs/blocks.png)
+
+**Finding**
+- **Search as you type** in any language, forgiving typing mistakes. It finds files by name too.
+- **Ask the wiki** a question and get an answer with links to the pages it came from. You choose the AI service, and it can run on your own computer.
+- **A map** of how pages link to each other.
+
+![A question answered from the wiki, with its source](docs/ask.png)
+
+**Working together**
+- **Comments** on selected words, replies, reactions and @mentions.
+- **Spaces** that are open, read-only or private. Private means private: admins cannot see inside either.
+- **Groups**, so you can give a whole team access at once.
+- **Follow** a page, and get news inside the wiki, by email, or in Slack, Discord, Microsoft Teams or Mattermost.
+- **Public links** with an end date and a password if you want one.
+- **Full history**, with edits made using AI clearly marked. Go back to any version.
+
+**Running a team**
+- **Single sign-on** with Google, Microsoft, GitHub, or anything that speaks OpenID Connect. LDAP and Active Directory too.
+- **Two-step sign-in** with an authenticator app.
+- **Needs care**: one list of overdue pages, broken links and edits waiting for an answer.
+- **Plugins**, your own CSS, daily backups, and a log of sign-ins and access changes.
+- **Your pages stay yours.** Import Word, HTML and Markdown. Export everything as Markdown, any time.
+
+**In eight languages**: English, Deutsch, Español, Français, हिन्दी, 日本語, Português, 简体中文. Dark mode and a phone layout too.
+
+![The home page in Hindi, Japanese, German and Portuguese](docs/languages.png)
 
 ## Running it
 
 You need [Node.js](https://nodejs.org) 22.16 or newer.
 
+To keep it installed:
+
 ```
+npm install -g https://github.com/uniqueopensource/quillhouse/releases/latest/download/quillhouse.tgz
 quillhouse                          # http://localhost:4600, data in ~/.quillhouse
 quillhouse --port 8080 --data ./wiki
 quillhouse --help
@@ -70,6 +94,15 @@ quillhouse backup ./backup-monday       # a full copy, ready to start with --dat
 quillhouse export ./pages               # every page as a Markdown file
 ```
 
+You can also switch on a daily copy in **Settings → Wiki**.
+
+## More to read
+
+- [Sign-in](docs/sign-in.md): single sign-on, company directories, two-step sign-in
+- [Email and chat](docs/email-and-chat.md): notices, Slack and other apps, webhooks
+- [Plugins](docs/plugins.md): write your own in a few lines
+- [API](docs/api.md): everything a script can do
+
 ## Connecting AI
 
 Open **Settings → AI and keys**, create a key, and copy the command it shows. For Claude Code:
@@ -94,16 +127,16 @@ On a 2-core cloud machine with 20,000 pages of 300 words each:
 | --- | --- |
 | Start | Less than 0.1 second |
 | Search | About 1 ms for a rare word, about 0.1 second for words found on nearly every page |
-| Memory | About 60 MB after starting, about 175 MB while busy |
+| Memory | About 65 MB after starting, about 185 MB while busy |
 
 ## Good to know
 
-This is version 0.1. It has a thorough test suite, but it has not had years of use or an outside security review.
+This is version 0.2. It has a thorough test suite that runs on Windows, macOS, Linux and in Docker, but it has not had years of use or an outside security review.
 
-- Sign-in is by email and password, with invite links. Single sign-on is not here yet.
-- It does not send email. Reminders and mentions appear inside the wiki.
 - It runs on one server. That suits a team, not a company of tens of thousands.
-- The app is in English for now. Your pages can be in any language.
+- There is no SAML. Okta, Microsoft Entra, Google Workspace and Keycloak all offer OpenID Connect, which works.
+- The translations were made by a machine and have not been checked by native speakers yet. Fixes are very welcome: each language is one file in `src/client/words`.
+- The email texts and the example pages are in English.
 
 ## Helping
 

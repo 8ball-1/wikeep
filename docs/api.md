@@ -1,0 +1,55 @@
+# API
+
+Make a key in **Settings → AI and keys**. A key has your access, and never more:
+
+| Key | What it can do |
+| --- | --- |
+| Read | `GET` requests |
+| Suggest | Also propose edits, through the [AI connection](../README.md#connecting-ai) |
+| Write | Also change pages directly |
+
+Send it with every request:
+
+```
+curl https://wiki.example.com/api/search?q=holiday -H "Authorization: Bearer qh_…"
+```
+
+Bodies and answers are JSON. An error has a plain sentence in `error` and a matching status code.
+
+## Pages
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/me` | Who you are, and the spaces you can open |
+| `GET /api/search?q=words` | Finds pages. Add `space`, `tag` or `limit` |
+| `GET /api/spaces/:space/tree` | Every page in a space, with its parent |
+| `GET /api/pages/:page` | One page: its Markdown in `body`, tags, links, and when it was last checked |
+| `POST /api/pages` | Adds a page. Send `space`, `title`, and `parent` and `body` if you want them |
+| `PUT /api/pages/:page/body` | Replaces the text. Send `body`, and a `note` for the history |
+| `PATCH /api/pages/:page` | Changes `title`, `icon`, `tags`, `owner`, `reviewDays` or `template` |
+| `POST /api/pages/:page/move` | Moves it. Send `space`, `parent` and `before` |
+| `DELETE /api/pages/:page` | Moves it to the trash |
+| `GET /api/pages/:page/history` | Its versions |
+| `POST /api/pages/:page/files?name=plan.pdf` | Uploads a file. Send the file itself as the body. The answer has its `url` |
+| `GET /api/spaces/:space/export` | The whole space as a zip of Markdown |
+
+People who have the page open see your change straight away, merged with what they are typing.
+
+## An example
+
+Publish release notes from a script:
+
+```js
+const wiki = (path, options = {}) =>
+  fetch(`https://wiki.example.com/api${path}`, {
+    ...options,
+    headers: { authorization: `Bearer ${process.env.WIKI_KEY}`, 'content-type': 'application/json' },
+  }).then((r) => r.json());
+
+const { spaces } = await wiki('/me');
+const space = spaces.find((s) => s.name === 'Engineering').id;
+await wiki('/pages', {
+  method: 'POST',
+  body: JSON.stringify({ space, title: 'Release 2.4', body: '## What changed\n\n- Faster search' }),
+});
+```

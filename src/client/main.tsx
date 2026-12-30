@@ -3,7 +3,7 @@ import '@fontsource-variable/inter/wght-italic.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect } from 'preact/hooks';
-import { go, listen, loadMe, state, toast, use } from './lib.ts';
+import { go, listen, loadMe, state, t, toast, use } from './lib.ts';
 import { PageView } from './page.tsx';
 import { Notices, Sidebar, Trash, openPalette } from './shell.tsx';
 import { Care, Home, Join, Login, Reset, Settings, Setup, Shared, SmallBar, SpaceScreen, applyTheme } from './screens.tsx';
@@ -14,7 +14,7 @@ function Screen({ path }: { path: string }) {
   const url = new URL(path, location.origin);
   const [, a, b, c] = url.pathname.split('/');
   if (a === 'p' && b) return <PageView key={b} id={b} />;
-  const [title, view] = a === 'care' ? ['Needs care', <Care />] : a === 'notices' ? ['Notices', <Notices />] : a === 'space' && b ? (c === 'trash' ? ['Trash', <Trash space={b} />] : ['Space', <SpaceScreen key={b} id={b} />]) : a === 'ask' ? ['Ask', <Ask key={url.search} first={url.searchParams.get('q') ?? ''} />] : a === 'map' && b ? ['Map of links', <LinkMap key={b} space={b} />] : a === 'person' && b ? ['Person', <PersonScreen key={b} id={b} />] : a === 'settings' ? ['Settings', <Settings tab={b ?? ''} />] : a === '' ? ['Home', <Home />] : ['Not found', <div class="sheet"><h1>There is nothing here</h1><button type="button" onClick={() => go('/')}>Go home</button></div>];
+  const [title, view] = a === 'care' ? [t('Needs care'), <Care />] : a === 'notices' ? [t('Notices'), <Notices />] : a === 'space' && b ? (c === 'trash' ? [t('Trash'), <Trash space={b} />] : [t('Space'), <SpaceScreen key={b} id={b} />]) : a === 'ask' ? [t('Ask'), <Ask key={url.search} first={url.searchParams.get('q') ?? ''} />] : a === 'map' && b ? [t('Map of links'), <LinkMap key={b} space={b} />] : a === 'person' && b ? [t('Person'), <PersonScreen key={b} id={b} />] : a === 'settings' ? [t('Settings'), <Settings tab={b ?? ''} />] : a === '' ? [t('Home'), <Home />] : [t('Not found'), <div class="sheet"><h1>{t('There is nothing here')}</h1><button type="button" onClick={() => go('/')}>{t('Go home')}</button></div>];
   return <><SmallBar title={title as string} /><Titled title={title as string} />{view}</>;
 }
 function Titled({ title }: { title: string }) { useEffect(() => { document.title = `${title} · ${state.me?.team ?? 'Quillhouse'}`; }, [title]); return null; }
@@ -41,7 +41,7 @@ function App() {
   if (me.signedOut) return <Login me={me} />;
   if (a === 'print' && b) return <Print id={b} below={url.searchParams.has('below')} />;
   if (a === 'present' && b) return <Present id={b} />;
-  return <><Sidebar /><main class="main">{!online && <div class="offline" role="status">Connection lost. Trying again…</div>}<Screen path={path} /></main></>;
+  return <><Sidebar /><main class="main">{!online && <div class="offline" role="status">{t('Connection lost. Trying again…')}</div>}<Screen path={path} /></main></>;
 }
 
 applyTheme();

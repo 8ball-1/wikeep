@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Person, attempt, set, state, toast, use } from './lib.ts';
+import { type Person, attempt, set, state, t, toast, use } from './lib.ts';
 
 export const px = (n: number) => `${n}px`;
 type IconNode = [string, Record<string, string | number | undefined>][];
@@ -57,13 +57,13 @@ export function confirmThen(title: string, text: string, action: string, run: ()
   open(
     <Dialog title={title}>
       <p>{text}</p>
-      <div class="actions"><button type="button" class="plain" onClick={close}>Cancel</button><button type="button" class="danger" autofocus onClick={async () => { if ((await attempt(run)) !== undefined) close(); }}>{action}</button></div>
+      <div class="actions"><button type="button" class="plain" onClick={close}>{t('Cancel')}</button><button type="button" class="danger" autofocus onClick={async () => { if ((await attempt(run)) !== undefined) close(); }}>{action}</button></div>
     </Dialog>);
 }
 
 export function Toast() {
-  const t = use((s) => s.toast);
-  return <div class="toast-place" role="status" aria-live="polite">{t && <div class={`toast ${t.bad ? 'bad' : ''}`} key={t.id}>{t.text}{t.undo && <button type="button" onClick={() => { t.undo!(); set({ toast: null }); }}>Undo</button>}</div>}</div>;
+  const m = use((s) => s.toast);
+  return <div class="toast-place" role="status" aria-live="polite">{m && <div class={`toast ${m.bad ? 'bad' : ''}`} key={m.id}>{m.text}{m.undo && <button type="button" onClick={() => { m.undo!(); set({ toast: null }); }}>{t('Undo')}</button>}</div>}</div>;
 }
 
 /** A button that opens a small list of actions. */
@@ -93,11 +93,11 @@ export function Menu({ label, icon, items, align = 'right' }: { label: string; i
   );
 }
 
-export function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
+export function Copy({ text, label = t('Copy') }: { text: string; label?: string }) {
   return (
     <div class="copy-line">
-      <input readOnly value={text} aria-label="Text to copy" onFocus={(e) => e.currentTarget.select()} />
-      <button type="button" class="primary" onClick={(e) => { const i = e.currentTarget.previousElementSibling as HTMLInputElement; navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => { i.select(); toast('Press Ctrl C to copy'); }) ?? i.select(); }}>{label}</button>
+      <input readOnly value={text} aria-label={t('Text to copy')} onFocus={(e) => e.currentTarget.select()} />
+      <button type="button" class="primary" onClick={(e) => { const i = e.currentTarget.previousElementSibling as HTMLInputElement; navigator.clipboard?.writeText(text).then(() => toast(t('Copied')), () => { i.select(); toast(t('Press Ctrl C to copy')); }) ?? i.select(); }}>{label}</button>
     </div>
   );
 }
@@ -118,7 +118,7 @@ export function Form({ children, action, run, cancel }: { children: ComponentChi
     }}>
       {children}
       {error && <p class="error" role="alert">{error}</p>}
-      <div class="actions">{cancel && <button type="button" class="plain" onClick={close}>Cancel</button>}<button type="submit" class="primary" disabled={busy}>{action}</button></div>
+      <div class="actions">{cancel && <button type="button" class="plain" onClick={close}>{t('Cancel')}</button>}<button type="submit" class="primary" disabled={busy}>{action}</button></div>
     </form>
   );
 }
@@ -126,7 +126,7 @@ export function Field({ label, hint, ...rest }: { label: string; hint?: string }
   return <label class="field"><span>{label}</span><input {...(rest as any)} />{hint && <small>{hint}</small>}</label>;
 }
 export function Choice({ label, name, options, value, hint, onChange }: { label: string; name: string; value?: string; hint?: string; options: [string, string][]; onChange?: (v: string) => void }) {
-  return <label class="field"><span>{label}</span><select name={name} defaultValue={value} onChange={(e) => onChange?.(e.currentTarget.value)}>{options.map(([v, t]) => <option key={v} value={v} selected={v === value}>{t}</option>)}</select>{hint && <small>{hint}</small>}</label>;
+  return <label class="field"><span>{label}</span><select name={name} defaultValue={value} onChange={(e) => onChange?.(e.currentTarget.value)}>{options.map(([v, name]) => <option key={v} value={v} selected={v === value}>{name}</option>)}</select>{hint && <small>{hint}</small>}</label>;
 }
 export function Check({ label, name, hint, checked }: { label: string; name: string; hint?: string; checked?: boolean }) {
   return <label class="check"><input type="checkbox" name={name} value="1" defaultChecked={checked} /><span>{label}{hint && <small>{hint}</small>}</span></label>;

@@ -40,7 +40,7 @@ class Tick extends WidgetType {
     i.type = 'checkbox';
     i.checked = this.on;
     i.className = 'cm-tick';
-    i.setAttribute('aria-label', this.on ? 'Done' : 'Not done');
+    i.setAttribute('aria-label', this.on ? t('Done') : t('Not done'));
     i.onmousedown = (e) => {
       e.preventDefault();
       const at = view.posAtDOM(i);

@@ -1,6 +1,6 @@
 import { ArrowUp, FileText, Network, Printer } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ApiError, type Page, ago, api, count, day, go, language, pagePath, state, t, use, useLoad } from './lib.ts';
+import { type Page, ApiError, ago, api, count, day, go, language, pagePath, state, t, tx, use, useLoad } from './lib.ts';
 import { Prose } from './page.tsx';
 import { link } from './shell.tsx';
 import { Avatar, Check, Dialog, Emoji, Form, Icon, close, px } from './ui.tsx';
@@ -47,8 +47,8 @@ export function Ask({ first }: { first: string }) {
   const send = () => { const el = box.current!; const q = el.value; el.value = ''; void run(q); };
   return (
     <div class="sheet ask">
-      <h1>Ask the wiki</h1>
-      <p class="lead">Answers come only from pages you can open, with links to check them.</p>
+      <h1>{t('Ask the wiki')}</h1>
+      <p class="lead">{t('Answers come only from pages you can open, with links to check them.')}</p>
       {turns.map((x, i) => {
         const cited = new Set([...x.a.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
         const shown = x.done ? x.pages.filter((p) => cited.has(p.n)) : [];
@@ -56,13 +56,13 @@ export function Ask({ first }: { first: string }) {
         return (
           <section class="turn" key={i}>
             <h2>{x.q}</h2>
-            {body ? <Prose body={body} /> : !x.error && <p class="empty" role="status">{x.pages.length ? count(x.pages.length, 'Reading {0} page…', 'Reading {0} pages…') : 'Looking through the wiki…'}</p>}
+            {body ? <Prose body={body} /> : !x.error && <p class="empty" role="status">{x.pages.length ? count(x.pages.length, 'Reading {0} page…', 'Reading {0} pages…') : t('Looking through the wiki…')}</p>}
             {x.error && <p class="error" role="alert">{x.error}</p>}
-            {shown.length > 0 && <div class="cited">{shown.map((p) => <a key={p.n} {...link(pagePath(p))}><b>{p.n}</b><Emoji icon={p.icon} fallback={<Icon i={FileText} size={14} />} />{p.title}{p.due && <span class="due-dot due" title="Needs a check" />}</a>)}</div>}
+            {shown.length > 0 && <div class="cited">{shown.map((p) => <a key={p.n} {...link(pagePath(p))}><b>{p.n}</b><Emoji icon={p.icon} fallback={<Icon i={FileText} size={14} />} />{p.title}{p.due && <span class="due-dot due" title={t('Needs a check')} />}</a>)}</div>}
           </section>
         );
       })}
-      <div class="ask-in"><textarea ref={box} rows={2} aria-label="Your question" placeholder={turns.length ? 'Ask something else' : 'How many days of holiday do we get?'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }} /><button type="button" class="primary" disabled={busy} aria-label="Ask" onClick={send}><Icon i={ArrowUp} size={17} /></button></div>
+      <div class="ask-in"><textarea ref={box} rows={2} aria-label={t('Your question')} placeholder={turns.length ? t('Ask something else') : t('How many days of holiday do we get?')} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }} /><button type="button" class="primary" disabled={busy} aria-label={t('Ask')} onClick={send}><Icon i={ArrowUp} size={17} /></button></div>
       <div ref={end} />
     </div>
   );
@@ -152,9 +152,9 @@ export function LinkMap({ space }: { space: string }) {
   }, [data, dark]);
   return (
     <div class="map">
-      <header><h1><Icon i={Network} size={22} /> {s?.name}</h1><p>{data && <>{count(data.pages.length, '{0} page', '{0} pages')}, {count(data.links.length, '{0} link', '{0} links')}{lone > 0 && <>, {count(lone, '{0} page on its own', '{0} pages on their own')}</>}. </>}Solid lines are links, dashed lines show which page is inside which.</p></header>
+      <header><h1><Icon i={Network} size={22} /> {s?.name}</h1><p>{data && [count(data.pages.length, '{0} page', '{0} pages'), count(data.links.length, '{0} link', '{0} links'), lone > 0 && count(lone, '{0} page on its own', '{0} pages on their own')].filter(Boolean).join(', ')}. {t('Solid lines are links, dashed lines show which page is inside which.')}</p></header>
       {error && <p class="error">{error.message}</p>}
-      <canvas ref={canvas} role="img" aria-label="Map of links between pages" />
+      <canvas ref={canvas} role="img" aria-label={t('Map of links between pages')} />
       {data && <ul class="only-readers">{data.pages.map((p) => <li key={p.id}><a {...link(pagePath(p))}>{p.title}</a></li>)}</ul>}
     </div>
   );
@@ -163,7 +163,7 @@ export function LinkMap({ space }: { space: string }) {
 // ---------- one person ----------
 export function PersonScreen({ id }: { id: string }) {
   const { data, error } = useLoad(() => api<any>(`/people/${id}`), [id]);
-  if (error) return <div class="sheet"><h1>We could not find that person</h1><p>{error.message}</p></div>;
+  if (error) return <div class="sheet"><h1>{t('We could not find that person')}</h1><p>{error.message}</p></div>;
   if (!data) return null;
   const counts = new Map<number, number>(data.days.map((d: any) => [d.day, d.c]));
   const today = Math.floor(Date.now() / 86_400_000);
@@ -171,11 +171,11 @@ export function PersonScreen({ id }: { id: string }) {
   const total = data.days.reduce((a: number, d: any) => a + d.c, 0);
   return (
     <div class="sheet">
-      <div class="person"><Avatar who={data} size={64} /><div><h1>{data.name}</h1><p class="quiet">Joined {day(data.at)}</p></div></div>
+      <div class="person"><Avatar who={data} size={64} /><div><h1>{data.name}</h1><p class="quiet">{tx('Joined {0}', day(data.at))}</p></div></div>
       <section><h2>{count(total, '{0} edit in the last year', '{0} edits in the last year')}</h2>
         <div class="year" role="img" aria-label={count(total, '{0} edit in the last year', '{0} edits in the last year')}>{Array.from({ length: today - start + 1 }, (_, i) => { const d = start + i; const c = counts.get(d) ?? 0; return <i key={d} class={`l${c === 0 ? 0 : c < 3 ? 1 : c < 7 ? 2 : 3}`} title={`${new Date(d * 86_400_000).toLocaleDateString(language)}: ${c}`} />; })}</div></section>
-      {data.looksAfter.length > 0 && <section><h2>Looks after</h2><div class="rows">{data.looksAfter.map((p: any) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{p.space}</small></span>{p.fresh.state !== 'ok' && p.fresh.state !== 'none' && <span class={`due-dot ${p.fresh.state}`} />}</a>)}</div></section>}
-      <section><h2>Worked on</h2>{!data.pages.length && <p class="empty">Nothing you can open yet.</p>}<div class="rows">{data.pages.map((p: any) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{p.space}</small></span><time>{ago(p.at)}</time></a>)}</div></section>
+      {data.looksAfter.length > 0 && <section><h2>{t('Looks after')}</h2><div class="rows">{data.looksAfter.map((p: any) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{p.space}</small></span>{p.fresh.state !== 'ok' && p.fresh.state !== 'none' && <span class={`due-dot ${p.fresh.state}`} />}</a>)}</div></section>}
+      <section><h2>{t('Worked on')}</h2>{!data.pages.length && <p class="empty">{t('Nothing you can open yet.')}</p>}<div class="rows">{data.pages.map((p: any) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{p.space}</small></span><time>{ago(p.at)}</time></a>)}</div></section>
     </div>
   );
 }
@@ -183,9 +183,9 @@ export function PersonScreen({ id }: { id: string }) {
 // ---------- paper and PDF ----------
 export function PrintDialog({ page }: { page: Page }) {
   return (
-    <Dialog title="Print or save as PDF">
-      <p>Your browser’s print window opens next. To get a file, choose “Save as PDF” there.</p>
-      <Form action="Continue" cancel run={async (d) => { close(); window.open(`/print/${page.id}${d.below ? '?below' : ''}`, '_blank'); }}><Check label="Include the pages inside this one" name="below" hint="They are added in order, after a list of contents." /></Form>
+    <Dialog title={t('Print or save as PDF')}>
+      <p>{t('Your browser’s print window opens next. To get a file, choose “Save as PDF” there.')}</p>
+      <Form action={t('Continue')} cancel run={async (d) => { close(); window.open(`/print/${page.id}${d.below ? '?below' : ''}`, '_blank'); }}><Check label={t('Include the pages inside this one')} name="below" hint={t('They are added in order, after a list of contents.')} /></Form>
     </Dialog>
   );
 }
@@ -211,7 +211,7 @@ export function Print({ id, below }: { id: string; below: boolean }) {
   const go2 = (p: string) => (here.has(p) ? `#pg-${p}` : `${state.me!.base}/p/${p}`);
   return (
     <main class="print">
-      <p class="no-print"><button type="button" class="primary" onClick={() => print()}><Icon i={Printer} size={16} />Print or save as PDF</button></p>
+      <p class="no-print"><button type="button" class="primary" onClick={() => print()}><Icon i={Printer} size={16} />{t('Print or save as PDF')}</button></p>
       {data.pages.length > 1 && <section class="contents"><p class="label">{data.space}</p><h1>{data.pages[0]!.title}</h1><p class="quiet">{day(data.updatedAt)}</p><ol>{data.pages.map((p) => <li key={p.id} style={{ paddingLeft: px(p.depth * 18) }}><a href={`#pg-${p.id}`}>{p.title}</a></li>)}</ol></section>}
       {data.pages.map((p) => <article key={p.id} id={`pg-${p.id}`}><h1 class="title">{p.icon && <Emoji icon={p.icon} />}{p.title}</h1><Prose body={p.body} links={p.links} pageLink={go2} /></article>)}
     </main>
@@ -272,7 +272,7 @@ export function Present({ id }: { id: string }) {
   return (
     <main class={`present ${only ? 'only-title' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) setAt((x) => Math.min(x + 1, all.length - 1)); }}>
       <div class="slide" ref={box} key={at}><Prose body={all[at] ?? ''} links={p.links} /></div>
-      <footer><span>{p.title}</span><span>{at + 1} / {all.length}</span><button type="button" class="plain" onClick={leave}>Close</button></footer>
+      <footer><span>{p.title}</span><span>{at + 1} / {all.length}</span><button type="button" class="plain" onClick={leave}>{t('Close')}</button></footer>
     </main>
   );
 }

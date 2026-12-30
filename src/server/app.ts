@@ -45,6 +45,8 @@ export function createApp(db: Db, opts: Options) {
   const mail = new Mail(db);
   const plugins = new Plugins(db, opts.pluginDir ?? joinPath(opts.publicDir, '..', 'plugins'));
   /** The address used in emails and chat messages. Set by an admin, never taken from a visitor's request. */
+  /** The address in an admin's own browser is a good guess for links in emails and chat messages. They can change it in Settings. */
+  const noteAddress = (c: Ctx) => { if (c.req.headers.origin && !opts.publicUrl && !db.setting('base')) db.setSetting('base', new URL(c.base).origin); };
   const home = () => (opts.publicUrl ?? db.setting('base') ?? 'http://localhost:4600').replace(/\/+$/, '');
   const hooks = new Hooks(db, home);
   pages.happened = (...a) => hooks.happened(...a);
@@ -181,8 +183,7 @@ export function createApp(db: Db, opts: Options) {
       if (!empty()) throw new Fail(409, 'This wiki is already set up. Sign in instead.');
       const u = people.add(email, name, password, 'owner');
       db.setSetting('team', team);
-      // The address in the first person's browser is a good guess for emails and chat messages. They can change it in Settings.
-      if (c.req.headers.origin && !opts.publicUrl) db.setSetting('base', new URL(c.base).origin);
+      noteAddress(c);
       const space = newId(8);
       db.run('INSERT INTO spaces (id, name, icon, about, created_at) VALUES (?, ?, ?, ?, ?)', space, 'Team', '🏡', 'Things everyone should know', Date.now());
       db.run('INSERT INTO space_members VALUES (?, ?, ?)', space, u.id, 'manage');
@@ -619,6 +620,7 @@ export function createApp(db: Db, opts: Options) {
   on('GET', '/api/hooks', (c) => { access.admin(c.actor); return db.all<any>('SELECT h.id, h.kind, h.name, h.events, h.last_at at, h.last_result result, h.space_id space, s.name space_name, s.private FROM hooks h LEFT JOIN spaces s ON s.id = h.space_id ORDER BY h.created_at').map((h) => ({ ...h, space_name: h.private && !access.space(c.actor.user, h.space) ? 'A private space' : h.space_name, events: h.events.split(',') })); });
   on('POST', '/api/hooks', async (c) => {
     access.admin(c.actor);
+    noteAddress(c);
     const b = await json(c);
     if (!['slack', 'mattermost', 'discord', 'teams', 'webhook'].includes(b.kind)) throw new Fail(400, 'Choose where to send messages.');
     let url: URL;
@@ -661,6 +663,7 @@ export function createApp(db: Db, opts: Options) {
   on('PUT', '/api/admin/:part', async (c) => {
     const part = c.p[0]!;
     if (part === 'mail' || part === 'base' || part === 'copies') access.admin(c.actor); else owner(c.actor);
+    noteAddress(c);
     const b = await json(c);
     const address = (v: unknown, local = true) => { const t = text(v); let u: URL; try { u = new URL(t); } catch { throw new Fail(400, 'That address does not look right.'); } if (!/^https?:$/.test(u.protocol) || (!local && u.protocol !== 'https:' && !/^(localhost|127\.|\[::1\])/.test(u.hostname))) throw new Fail(400, 'That address must start with https://'); return t.replace(/\/+$/, ''); };
     if (part === 'base') db.setSetting('base', new URL(address(b.base)).origin);

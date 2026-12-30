@@ -1,11 +1,12 @@
 // Runs the finished build in a real browser, as two people. Needs Chromium: set CHROMIUM=/path or install Google Chrome.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHmac } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
 import { chromium } from 'playwright-core';
 
 const data = mkdtempSync(join(tmpdir(), 'qh-browser-'));
@@ -229,10 +230,12 @@ try {
   });
   // A stand-in for a chat app, and for a service that writes answers.
   const said = [];
+  const called = [];
   const outside = createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
     if (req.url === '/chat') { said.push(JSON.parse(body)); res.end('ok'); return; }
+    if (req.url === '/program') { called.push({ headers: req.headers, body }); res.end('ok'); return; }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     for (const w of ['Run all the tests on the release branch ', '[1], then write ', 'the **changelog**.']) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: w } }] })}\n\n`);
     res.end('data: [DONE]\n\n');
@@ -392,6 +395,53 @@ try {
     await mia.getByLabel('Code from your authenticator app').fill(recovery);
     await mia.getByRole('button', { name: 'Sign in' }).click();
     await mia.getByRole('heading', { name: /Everything Northwind/ }).waitFor();
+  });
+  await step('runs the examples in the docs', async () => {
+    const code = (file, lang) => [...readFileSync(`docs/${file}.md`, 'utf8').matchAll(new RegExp('^```' + lang + '\\n([\\s\\S]*?)^```', 'gm'))].map((m) => m[1]);
+    // A plugin with a block, and one with an action
+    const [stars, words] = code('plugins', 'js');
+    for (const [about, js] of [[JSON.parse(code('plugins', 'json')[0]), stars], [{ id: 'words', name: 'Words', about: '', version: '1', author: '' }, words]]) {
+      const zip = Buffer.from(zipSync({ 'plugin.json': strToU8(JSON.stringify(about)), 'client.js': strToU8(js) })).toString('base64');
+      await olga.evaluate(async ([z, id]) => { const r = await fetch('/api/plugins', { method: 'POST', body: Uint8Array.from(atob(z), (c) => c.charCodeAt(0)) }); if (!r.ok) throw new Error(await r.text()); await fetch(`/api/plugins/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"on":true}' }); }, [zip, about.id]);
+    }
+    const id = await make('Reviews', 'One two three\n\n```stars\n4\n```\n\n```stars\nnine\n```');
+    await olga.goto(`${base}/p/${id}`);
+    await olga.getByText('★★★★☆').waitFor();
+    await olga.getByText('Write a number from 0 to 5.').waitFor();
+    await olga.locator('.bar .menu > button').click();
+    await olga.getByRole('menuitem', { name: 'Count words' }).click();
+    await olga.locator('.toast', { hasText: /\d+ words/ }).waitFor();
+    // The API example, run as it is written
+    const { key } = await send('/keys', { name: 'Docs', scope: 'write' });
+    const script = code('api', 'js')[0].replace('https://wiki.example.com', base).replace("'Engineering'", "'Team'");
+    await new Function('process', `return (async () => { ${script} })()`)({ env: { WIKI_KEY: key } });
+    await olga.locator('.side').getByRole('link', { name: 'Release 2.4' }).waitFor();
+    // The webhook check
+    const hook = await send('/hooks', { kind: 'webhook', name: 'Program', url: 'http://localhost:4698/program', space: null, events: ['created'] });
+    await send(`/hooks/${hook.id}/test`, {});
+    await wait(() => called.length === 1, 'webhook call');
+    const isReal = new Function('createHmac', 'timingSafeEqual', `${code('email-and-chat', 'js')[0].replace(/^import.*$/m, '')} return isReal;`)(createHmac, timingSafeEqual);
+    assert.equal(isReal(called[0].headers, called[0].body, hook.secret), true);
+    assert.equal(isReal(called[0].headers, `${called[0].body} `, hook.secret), false);
+    assert.deepEqual(Object.keys(JSON.parse(called[0].body)), Object.keys(JSON.parse(code('email-and-chat', 'json')[0])));
+  });
+  await step('speaks other languages', async () => {
+    const state = await olga.context().storageState();
+    for (const [lang, home, all] of [['de-DE', 'Start', /Alles, was Northwind/], ['ja-JP', 'ホーム', /Northwind/], ['hi-IN', 'होम', /Northwind/], ['pt-BR', 'Início', /Northwind/], ['zh-CN', '首页', /Northwind/], ['es-MX', 'Inicio', /Northwind/], ['fr-FR', 'Accueil', /Northwind/]]) {
+      const page = await person({ storageState: state, locale: lang });
+      await page.goto(`${base}/`);
+      await page.locator('.side').getByRole('link', { name: home, exact: true }).waitFor();
+      await page.getByRole('heading', { name: all }).waitFor();
+      await shot(page, `home-${lang.slice(0, 2)}`);
+      await page.goto(`${base}/settings/signin`);
+      await page.locator('.main h2').first().waitFor();
+      await shot(page, `signin-${lang.slice(0, 2)}`);
+      await page.goto(`${base}${url}`);
+      await page.locator('.paper h1').waitFor();
+      assert.ok(await page.evaluate(() => { const m = document.querySelector('.main'); return m.scrollWidth <= m.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1; }), `${lang}: nothing sticks out sideways`);
+      await shot(page, `page-${lang.slice(0, 2)}`);
+      await page.close();
+    }
   });
   await step('works on a phone, and in the dark', async () => {
     const state = await olga.context().storageState();

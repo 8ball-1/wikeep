@@ -2,7 +2,7 @@ import { diffLines, diffWordsWithSpace } from 'diff';
 import { Bell, BellOff, Bold, Check as Tick, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
-import { type Page, type Person, actions, ago, api, attempt, bump, count, day, exact, go, language, loadTree, pagePath, set, size, stampDay, state, t, toast, use, useLoad } from './lib.ts';
+import { type Page, type Person, actions, ago, api, attempt, bump, count, day, exact, go, language, loadTree, pagePath, set, size, stampDay, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { PrintDialog } from './tools.tsx';
 import type { LiveDoc, LiveStatus } from './livedoc.ts';
 import { enhance, render } from './markdown.ts';
@@ -35,7 +35,7 @@ type Panel = '' | 'comments' | 'history' | 'suggestions';
 export function PageView({ id }: { id: string }) {
   const version = use((s) => s.version[`page:${id}`] ?? 0);
   const { data: page, error } = useLoad(() => api<Page>(`/pages/${id}`), [id, version]);
-  if (error?.status === 404) return <div class="sheet"><h1>We could not find that page</h1><p>It may have been deleted, or you may not have access to it.</p><a class="button" {...link('/')}>Go home</a></div>;
+  if (error?.status === 404) return <div class="sheet"><h1>{t('We could not find that page')}</h1><p>{t('It may have been deleted, or you may not have access to it.')}</p><a class="button" {...link('/')}>{t('Go home')}</a></div>;
   if (!page || page.id !== id) return <div class="sheet" aria-busy="true">{error && <p class="error">{error.message}</p>}</div>;
   return <Loaded key={id} page={page} />;
 }
@@ -66,51 +66,51 @@ function Loaded({ page }: { page: Page }) {
   }, [editing, page.canEdit]);
   const change = (body: object) => attempt(() => api(`/pages/${page.id}`, { method: 'PATCH', body }));
   const others = here.filter((p) => p.id !== state.me!.user.id);
-  const saying: Record<LiveStatus, string> = { connecting: 'Connecting…', saving: 'Saving…', saved: 'Saved', offline: 'Offline. Keep this tab open.' };
+  const saying: Record<LiveStatus, string> = { connecting: t('Connecting…'), saving: t('Saving…'), saved: t('Saved'), offline: t('Offline. Keep this tab open.') };
 
   return (
     <>
       <header class="bar">
-        <button type="button" class="icon-button only-small" aria-label="Open menu" onClick={() => set({ menu: true })}><Icon i={MenuIcon} /></button>
-        <nav class="crumbs" aria-label="Where this page is"><a {...link(`/space/${page.space.id}`)}>{page.space.name}</a>{page.above.map((a) => <span key={a.id}><i>/</i><a {...link(pagePath(a))}>{a.title}</a></span>)}</nav>
+        <button type="button" class="icon-button only-small" aria-label={t('Open menu')} onClick={() => set({ menu: true })}><Icon i={MenuIcon} /></button>
+        <nav class="crumbs" aria-label={t('Where this page is')}><a {...link(`/space/${page.space.id}`)}>{page.space.name}</a>{page.above.map((a) => <span key={a.id}><i>/</i><a {...link(pagePath(a))}>{a.title}</a></span>)}</nav>
         <div class="bar-end">
-          {others.length > 0 && <span class="avatars" aria-label={`Editing now: ${others.map((o) => o.name).join(', ')}`}>{others.slice(0, 4).map((o) => <Avatar key={o.id} who={o} />)}{others.length > 4 && <small>+{others.length - 4}</small>}</span>}
+          {others.length > 0 && <span class="avatars" aria-label={t('Editing now: {0}', others.map((o) => o.name).join(', '))}>{others.slice(0, 4).map((o) => <Avatar key={o.id} who={o} />)}{others.length > 4 && <small>+{others.length - 4}</small>}</span>}
           {editing && <span class={`status ${status}`} role="status">{saying[status]}</span>}
           {!page.trashedAt && <>
-            <IconButton i={Star} label={page.starred ? 'Remove star' : 'Star'} on={page.starred} onClick={async () => { await attempt(() => api(`/pages/${page.id}/star`, { method: 'PUT', body: { on: !page.starred } })); bump(`page:${page.id}`); }} />
-            <IconButton i={MessageSquare} label="Comments" badge={page.openComments} on={panel === 'comments'} onClick={() => setPanel(panel === 'comments' ? '' : 'comments')} />
-            <IconButton i={History} label="History" on={panel === 'history'} onClick={() => setPanel(panel === 'history' ? '' : 'history')} />
-            {page.canEdit && <IconButton i={Share2} label="Share" onClick={() => open(<Share page={page} />)} />}
-            <Menu label="More" icon={Ellipsis} items={[
-              { text: 'Copy link', icon: Link2, run: () => { void navigator.clipboard?.writeText(`${state.me!.base}/p/${page.id}`).then(() => toast('Link copied')); } },
-              { text: page.following ? 'Stop following' : 'Follow changes', icon: page.following ? BellOff : Bell, run: async () => { await attempt(() => api(`/pages/${page.id}/follow`, { method: 'PUT', body: { on: !page.following } }), page.following ? 'You no longer follow this page' : 'You will get a notice when this page changes'); bump(`page:${page.id}`); } },
-              { text: 'Print or save as PDF', icon: Printer, run: () => open(<PrintDialog page={page} />) },
-              { text: 'Show as slides', icon: Presentation, run: () => go(`/present/${page.id}`) },
-              page.files.length > 0 && { text: 'Files on this page', icon: Paperclip, run: () => open(<Files page={page} />) },
+            <IconButton i={Star} label={page.starred ? t('Remove star') : t('Star')} on={page.starred} onClick={async () => { await attempt(() => api(`/pages/${page.id}/star`, { method: 'PUT', body: { on: !page.starred } })); bump(`page:${page.id}`); }} />
+            <IconButton i={MessageSquare} label={t('Comments')} badge={page.openComments} on={panel === 'comments'} onClick={() => setPanel(panel === 'comments' ? '' : 'comments')} />
+            <IconButton i={History} label={t('History')} on={panel === 'history'} onClick={() => setPanel(panel === 'history' ? '' : 'history')} />
+            {page.canEdit && <IconButton i={Share2} label={t('Share')} onClick={() => open(<Share page={page} />)} />}
+            <Menu label={t('More')} icon={Ellipsis} items={[
+              { text: t('Copy link'), icon: Link2, run: () => { void navigator.clipboard?.writeText(`${state.me!.base}/p/${page.id}`).then(() => toast(t('Link copied'))); } },
+              { text: page.following ? t('Stop following') : t('Follow changes'), icon: page.following ? BellOff : Bell, run: async () => { await attempt(() => api(`/pages/${page.id}/follow`, { method: 'PUT', body: { on: !page.following } }), page.following ? t('You no longer follow this page') : t('You will get a notice when this page changes')); bump(`page:${page.id}`); } },
+              { text: t('Print or save as PDF'), icon: Printer, run: () => open(<PrintDialog page={page} />) },
+              { text: t('Show as slides'), icon: Presentation, run: () => go(`/present/${page.id}`) },
+              page.files.length > 0 && { text: t('Files on this page'), icon: Paperclip, run: () => open(<Files page={page} />) },
               ...actions.map((a) => ({ text: a.label, run: () => a.run({ id: page.id, title: page.title, body: page.body }) })),
-              { text: 'Copy as Markdown', icon: CopyIcon, run: () => { void navigator.clipboard?.writeText(`# ${page.title}\n\n${page.body}`).then(() => toast('Copied')); } },
-              page.canEdit && { text: 'Make a copy', icon: FileText, run: () => void newPage(page.space.id, page.parent, { title: `${page.title} (copy)`, from: page.id }) },
-              page.canEdit && { text: page.template ? 'Stop using as a template' : 'Use as a template', icon: LayoutTemplate, run: async () => { await change({ template: !page.template }); toast(page.template ? 'No longer a template' : 'Saved as a template'); } },
-              page.canEdit && { text: 'Move', icon: FolderInput, run: () => movePage(page, page.space.id) },
-              page.canEdit && { text: 'Move to trash', icon: Trash2, bad: true, run: () => trashPage(page) },
+              { text: t('Copy as Markdown'), icon: CopyIcon, run: () => { void navigator.clipboard?.writeText(`# ${page.title}\n\n${page.body}`).then(() => toast(t('Copied'))); } },
+              page.canEdit && { text: t('Make a copy'), icon: FileText, run: () => void newPage(page.space.id, page.parent, { title: `${page.title} (copy)`, from: page.id }) },
+              page.canEdit && { text: page.template ? t('Stop using as a template') : t('Use as a template'), icon: LayoutTemplate, run: async () => { await change({ template: !page.template }); toast(page.template ? t('No longer a template') : t('Saved as a template')); } },
+              page.canEdit && { text: t('Move'), icon: FolderInput, run: () => movePage(page, page.space.id) },
+              page.canEdit && { text: t('Move to trash'), icon: Trash2, bad: true, run: () => trashPage(page) },
             ]} />
-            {page.canEdit && (editing ? <button type="button" class="primary" onClick={() => edit(false)}><Icon i={Tick} size={16} />Done</button> : <button type="button" class="primary" title="Edit (E)" onClick={() => edit(true)}><Icon i={Pencil} size={15} />Edit</button>)}
+            {page.canEdit && (editing ? <button type="button" class="primary" onClick={() => edit(false)}><Icon i={Tick} size={16} />{t('Done')}</button> : <button type="button" class="primary" title={t('Edit (E)')} onClick={() => edit(true)}><Icon i={Pencil} size={15} />{t('Edit')}</button>)}
           </>}
         </div>
       </header>
       <div class={`page-grid ${panel ? 'has-panel' : ''}`}>
         <article class="paper">
-          {page.trashedAt && <div class="banner">This page is in the trash. <button type="button" onClick={async () => { await attempt(() => api(`/pages/${page.id}/restore`, { method: 'POST' }), 'Put back'); bump(`page:${page.id}`); void loadTree(page.space.id); }}>Put it back</button></div>}
+          {page.trashedAt && <div class="banner">{t('This page is in the trash.')}{' '}<button type="button" onClick={async () => { await attempt(() => api(`/pages/${page.id}/restore`, { method: 'POST' }), t('Put back')); bump(`page:${page.id}`); void loadTree(page.space.id); }}>{t('Put it back')}</button></div>}
           {page.openSuggestions > 0 && !editing && <button type="button" class="banner suggest" onClick={() => setPanel(panel === 'suggestions' ? '' : 'suggestions')}><Icon i={Sparkles} size={17} />{count(page.openSuggestions, '{0} suggested edit waiting for review', '{0} suggested edits waiting for review')}</button>}
           <Title page={page} editing={editing} change={change} />
-          <p class="byline">{page.updatedBy && <><a class="who-link" {...link(`/person/${page.updatedBy.id}`)}><Avatar who={page.updatedBy} size={20} />{page.updatedBy.name}</a><span title={exact(page.updatedAt)}>{t('changed this {0}', ago(page.updatedAt))}</span>{page.updatedVia === 'ai' && <span class="ai-tag"><Icon i={Sparkles} size={12} />using AI</span>}</>}{page.seenBy > 1 && <span class="seen" title={t('Opened at least once by this many people')}>{count(page.seenBy, 'Seen by {0} person', 'Seen by {0} people')}</span>}{page.template && <span class="tag">Template</span>}</p>
+          <p class="byline">{page.updatedBy && <><a class="who-link" {...link(`/person/${page.updatedBy.id}`)}><Avatar who={page.updatedBy} size={20} />{page.updatedBy.name}</a><span title={exact(page.updatedAt)}>{t('changed this {0}', ago(page.updatedAt))}</span>{page.updatedVia === 'ai' && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('using AI')}</span>}</>}{page.seenBy > 1 && <span class="seen" title={t('Opened at least once by this many people')}>{count(page.seenBy, 'Seen by {0} person', 'Seen by {0} people')}</span>}{page.template && <span class="tag">{t('Template')}</span>}</p>
           <Tags page={page} change={change} />
           {editing ? <Editor page={page} onStatus={setStatus} onRefused={(why) => { toast(why, { bad: true }); edit(false); }} onDone={() => edit(false)} />
-            : page.body.trim() ? <Selectable onQuote={(q) => { setQuote(q); setPanel('comments'); }}><Prose body={page.body} links={page.links} onTask={page.canEdit && !page.trashedAt ? (index, on) => attempt(() => api(`/pages/${page.id}/task`, { body: { index, on } })) : undefined} onMissing={(title) => page.canEdit ? void newPage(page.space.id, page.parent, { title }) : toast('This page does not exist yet.')} /></Selectable>
-              : <p class="empty">{page.canEdit ? <>This page is empty. <button type="button" class="link" onClick={() => edit(true)}>Start writing</button></> : 'This page is empty.'}</p>}
+            : page.body.trim() ? <Selectable onQuote={(q) => { setQuote(q); setPanel('comments'); }}><Prose body={page.body} links={page.links} onTask={page.canEdit && !page.trashedAt ? (index, on) => attempt(() => api(`/pages/${page.id}/task`, { body: { index, on } })) : undefined} onMissing={(title) => page.canEdit ? void newPage(page.space.id, page.parent, { title }) : toast(t('This page does not exist yet.'))} /></Selectable>
+              : <p class="empty">{page.canEdit ? <>{t('This page is empty.')}{' '}<button type="button" class="link" onClick={() => edit(true)}>{t('Start writing')}</button></> : t('This page is empty.')}</p>}
         </article>
         {panel ? <aside class="panel">
-          <div class="panel-head"><h2>{panel === 'comments' ? 'Comments' : panel === 'history' ? 'History' : 'Suggested edits'}</h2><IconButton i={X} label="Close" onClick={() => setPanel('')} /></div>
+          <div class="panel-head"><h2>{panel === 'comments' ? t('Comments') : panel === 'history' ? t('History') : t('Suggested edits')}</h2><IconButton i={X} label={t('Close')} onClick={() => setPanel('')} /></div>
           {panel === 'comments' && <Comments page={page} quote={quote} clearQuote={() => setQuote('')} />}
           {panel === 'history' && <Versions page={page} />}
           {panel === 'suggestions' && <Suggestions page={page} />}
@@ -131,8 +131,8 @@ function Title({ page, editing, change }: { page: Page; editing: boolean; change
   if (!editing) return <h1 class="title">{page.icon && <Emoji icon={page.icon} />}{page.title}</h1>;
   return (
     <div class="title editing">
-      <input class="icon-in" defaultValue={page.icon} maxLength={8} placeholder="🙂" aria-label="Icon" title="Paste or type an emoji" onChange={(e) => void change({ icon: e.currentTarget.value.trim() })} />
-      <textarea ref={ref} rows={1} defaultValue={page.title} maxLength={200} aria-label="Page title" onInput={() => { fit(); clearTimeout(timer.current); timer.current = setTimeout(save, 600); }} onBlur={save}
+      <input class="icon-in" defaultValue={page.icon} maxLength={8} placeholder="🙂" aria-label={t('Icon')} title={t('Paste or type an emoji')} onChange={(e) => void change({ icon: e.currentTarget.value.trim() })} />
+      <textarea ref={ref} rows={1} defaultValue={page.title} maxLength={200} aria-label={t('Page title')} onInput={() => { fit(); clearTimeout(timer.current); timer.current = setTimeout(save, 600); }} onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); document.querySelector<HTMLElement>('.cm-content')?.focus(); } }} />
     </div>
   );
@@ -141,11 +141,11 @@ function Title({ page, editing, change }: { page: Page; editing: boolean; change
 function Tags({ page, change }: { page: Page; change: (b: object) => Promise<unknown> }) {
   const [adding, setAdding] = useState(false);
   if (!page.tags.length && !page.canEdit) return null;
-  const add = async (v: string) => { const t = v.trim().replace(/^#+/, ''); setAdding(false); if (t && !page.tags.some((x) => x.toLowerCase() === t.toLowerCase())) { await change({ tags: [...page.tags, t] }); bump(`page:${page.id}`); } };
+  const add = async (v: string) => { const tag = v.trim().replace(/^#+/, ''); setAdding(false); if (tag && !page.tags.some((x) => x.toLowerCase() === tag.toLowerCase())) { await change({ tags: [...page.tags, t] }); bump(`page:${page.id}`); } };
   return (
     <div class="tags">
-      {page.tags.map((t) => <span class="tag" key={t}>#{t}{page.canEdit && <button type="button" aria-label={`Remove tag ${t}`} onClick={async () => { await change({ tags: page.tags.filter((x) => x !== t) }); bump(`page:${page.id}`); }}><Icon i={X} size={11} /></button>}</span>)}
-      {page.canEdit && (adding ? <input class="tag-in" ref={(el) => { el?.focus(); }} maxLength={40} aria-label="New tag" onBlur={(e) => void add(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = ''; setAdding(false); } }} /> : <button type="button" class="tag-add" onClick={() => setAdding(true)}>Add tag</button>)}
+      {page.tags.map((tag) => <span class="tag" key={tag}>#{tag}{page.canEdit && <button type="button" aria-label={t('Remove tag {0}', tag)} onClick={async () => { await change({ tags: page.tags.filter((x) => x !== tag) }); bump(`page:${page.id}`); }}><Icon i={X} size={11} /></button>}</span>)}
+      {page.canEdit && (adding ? <input class="tag-in" ref={(el) => { el?.focus(); }} maxLength={40} aria-label={t('New tag')} onBlur={(e) => void add(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = ''; setAdding(false); } }} /> : <button type="button" class="tag-add" onClick={() => setAdding(true)}>{t('Add tag')}</button>)}
     </div>
   );
 }
@@ -196,13 +196,13 @@ function Editor({ page, onStatus, onRefused, onDone }: { page: Page; onStatus: (
   const tool = (i: unknown, label: string, run: (v: EditorView, k: typeof import('./editor.ts')) => void) => <button type="button" aria-label={label} title={label} onMouseDown={(e) => { e.preventDefault(); if (view.current && kit.current) run(view.current, kit.current); }}><Icon i={i} size={16} /></button>;
   return (
     <div class="editor">
-      {!ready && <p class="empty">Opening the editor…</p>}
+      {!ready && <p class="empty">{t('Opening the editor…')}</p>}
       <div ref={box} />
-      {bubble && <div class="bubble" style={{ left: px(bubble.x), top: px(bubble.y) }} role="toolbar" aria-label="Text style">
-        {tool(Bold, 'Bold', (v, k) => k.wrap(v, '**'))}{tool(Italic, 'Italic', (v, k) => k.wrap(v, '*'))}{tool(Strikethrough, 'Strikethrough', (v, k) => k.wrap(v, '~~'))}{tool(Code, 'Code', (v, k) => k.wrap(v, '`'))}{tool(Link2, 'Link', (v, k) => k.addLink(v))}
+      {bubble && <div class="bubble" style={{ left: px(bubble.x), top: px(bubble.y) }} role="toolbar" aria-label={t('Text style')}>
+        {tool(Bold, t('Bold'), (v, k) => k.wrap(v, '**'))}{tool(Italic, t('Italic'), (v, k) => k.wrap(v, '*'))}{tool(Strikethrough, t('Strikethrough'), (v, k) => k.wrap(v, '~~'))}{tool(Code, t('Code'), (v, k) => k.wrap(v, '`'))}{tool(Link2, t('Link'), (v, k) => k.addLink(v))}
       </div>}
       <input type="file" multiple hidden ref={file} onChange={(e) => { const f = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; if (f.length && view.current && kit.current) void kit.current.uploadInto(view.current, page.id, f); }} />
-      {ready && <div class="editor-foot"><button type="button" class="plain" onClick={() => file.current?.click()}><Icon i={Paperclip} size={15} />Add a picture or file</button><span>Type <kbd>/</kbd> for more, <kbd>[[</kbd> to link a page</span></div>}
+      {ready && <div class="editor-foot"><button type="button" class="plain" onClick={() => file.current?.click()}><Icon i={Paperclip} size={15} />{t('Add a picture or file')}</button><span>{tx('Type {0} for more, {1} to link a page', <kbd>/</kbd>, <kbd>[[</kbd>)}</span></div>}
     </div>
   );
 }
@@ -222,11 +222,11 @@ function Selectable({ children, onQuote }: { children: any; onQuote: (q: string)
     document.addEventListener('selectionchange', f);
     return () => document.removeEventListener('selectionchange', f);
   }, []);
-  return <div class="selectable" ref={box}>{children}{at && <button type="button" class="bubble one" style={{ left: px(at.x), top: px(at.y) }} onMouseDown={(e) => { e.preventDefault(); onQuote(at.text); getSelection()?.removeAllRanges(); }}><Icon i={MessageSquarePlus} size={15} />Comment</button>}</div>;
+  return <div class="selectable" ref={box}>{children}{at && <button type="button" class="bubble one" style={{ left: px(at.x), top: px(at.y) }} onMouseDown={(e) => { e.preventDefault(); onQuote(at.text); getSelection()?.removeAllRanges(); }}><Icon i={MessageSquarePlus} size={15} />{t('Comment')}</button>}</div>;
 }
 
 // ---------- the slip: who has checked this page, and when ----------
-const EVERY: [string, string][] = [['', 'No schedule'], ['7', 'Every week'], ['30', 'Every month'], ['90', 'Every 3 months'], ['180', 'Every 6 months'], ['365', 'Every year']];
+const EVERY = (): [string, string][] => ([['', t('No schedule')], ['7', t('Every week')], ['30', t('Every month')], ['90', t('Every 3 months')], ['180', t('Every 6 months')], ['365', t('Every year')]]);
 function Rail({ page, editing, change }: { page: Page; editing: boolean; change: (b: object) => Promise<unknown> }) {
   const heads = useMemo(() => {
     const el = document.createElement('div');
@@ -234,38 +234,38 @@ function Rail({ page, editing, change }: { page: Page; editing: boolean; change:
     return [...el.querySelectorAll('h1, h2, h3')].map((h) => { h.querySelector('.anchor')?.remove(); return { id: h.id.slice(2), text: h.textContent ?? '', level: Number(h.tagName[1]) }; });
   }, [page.body]);
   const top = Math.min(...heads.map((h) => h.level));
-  const say = page.fresh.state === 'due' ? 'Needs a check' : page.fresh.state === 'soon' ? 'Check due soon' : page.fresh.state === 'ok' ? 'Checked and correct' : page.checkedAt ? 'Checked' : 'Not checked yet';
+  const say = page.fresh.state === 'due' ? t('Needs a check') : page.fresh.state === 'soon' ? t('Check due soon') : page.fresh.state === 'ok' ? t('Checked and correct') : page.checkedAt ? t('Checked') : t('Not checked yet');
   return (
     <aside class="rail">
-      <section class={`slip ${page.fresh.state}`} aria-label="Page checks">
+      <section class={`slip ${page.fresh.state}`} aria-label={t('Page checks')}>
         <h2>{say}</h2>
         <ol>{page.stamps.slice(0, 4).map((s, n) => <li key={s.at}><span class="stamp" style={{ rotate: `${[-2.2, 1.4, -0.8, 2][n % 4]}deg` }}>{stampDay(s.at)}</span><span>{s.who?.name}</span></li>)}{Array.from({ length: Math.max(1, 3 - page.stamps.length) }, (_, n) => <li key={`e${n}`} class="blank" />)}</ol>
-        {page.fresh.dueAt && <p>{page.fresh.state === 'due' ? 'Was due' : 'Next check'} {ago(page.fresh.dueAt)}</p>}
-        <p class="keeper">{page.owner ? <><Avatar who={page.owner} size={20} />{page.owner.name} looks after this</> : 'No one looks after this page'}</p>
+        {page.fresh.dueAt && <p>{page.fresh.state === 'due' ? t('Was due') : t('Next check')} {ago(page.fresh.dueAt)}</p>}
+        <p class="keeper">{page.owner ? <><Avatar who={page.owner} size={20} />{tx('{0} looks after this', page.owner.name)}</> : t('No one looks after this page')}</p>
         {page.canEdit && !page.trashedAt && <div class="slip-tools">
-          <button type="button" class="stamp-button" onClick={() => attempt(() => api(`/pages/${page.id}/check`, { method: 'POST' }), 'Stamped as correct today')}>Still correct</button>
-          <button type="button" class="link" onClick={() => open(<Schedule page={page} change={change} />)}>Set up checks</button>
+          <button type="button" class="stamp-button" onClick={() => attempt(() => api(`/pages/${page.id}/check`, { method: 'POST' }), t('Stamped as correct today'))}>{t('Still correct')}</button>
+          <button type="button" class="link" onClick={() => open(<Schedule page={page} change={change} />)}>{t('Set up checks')}</button>
         </div>}
       </section>
-      {!editing && heads.length > 1 && <nav class="outline" aria-label="On this page"><h2>On this page</h2>{heads.map((h) => <a key={h.id} href={`#${h.id}`} style={{ paddingLeft: px((h.level - top) * 12) }} onClick={(e) => { e.preventDefault(); jump(h.id); }}>{h.text}</a>)}</nav>}
-      {page.linkedFrom.length > 0 && <section class="linked"><h2>Pages that link here</h2>{page.linkedFrom.map((l) => <a key={l.id} {...link(pagePath(l))}><Emoji icon={l.icon} fallback={<Icon i={FileText} size={14} />} />{l.title}</a>)}</section>}
+      {!editing && heads.length > 1 && <nav class="outline" aria-label={t('On this page')}><h2>{t('On this page')}</h2>{heads.map((h) => <a key={h.id} href={`#${h.id}`} style={{ paddingLeft: px((h.level - top) * 12) }} onClick={(e) => { e.preventDefault(); jump(h.id); }}>{h.text}</a>)}</nav>}
+      {page.linkedFrom.length > 0 && <section class="linked"><h2>{t('Pages that link here')}</h2>{page.linkedFrom.map((l) => <a key={l.id} {...link(pagePath(l))}><Emoji icon={l.icon} fallback={<Icon i={FileText} size={14} />} />{l.title}</a>)}</section>}
     </aside>
   );
 }
 function Schedule({ page, change }: { page: Page; change: (b: object) => Promise<unknown> }) {
   const { data: people } = useLoad(() => api<Person[]>('/people'), []);
   return (
-    <Dialog title="Keep this page correct">
-      {people && <Form action="Save" cancel run={async (d) => { await change({ owner: d.owner || null, reviewDays: d.every ? Number(d.every) : null }); close(); toast('Saved'); }}>
-        <Choice label="Who looks after it" name="owner" value={page.owner?.id ?? ''} options={[['', 'No one'], ...people.map((p) => [p.id, p.name] as [string, string])]} hint="They get a reminder when it is time to check." />
-        <Choice label="How often to check it" name="every" value={String(page.reviewDays ?? '')} options={EVERY.some(([v]) => v === String(page.reviewDays ?? '')) ? EVERY : [...EVERY, [String(page.reviewDays), `Every ${page.reviewDays} days`]]} />
+    <Dialog title={t('Keep this page correct')}>
+      {people && <Form action={t('Save')} cancel run={async (d) => { await change({ owner: d.owner || null, reviewDays: d.every ? Number(d.every) : null }); close(); toast(t('Saved')); }}>
+        <Choice label={t('Who looks after it')} name="owner" value={page.owner?.id ?? ''} options={[['', t('No one')], ...people.map((p) => [p.id, p.name] as [string, string])]} hint={t('They get a reminder when it is time to check.')} />
+        <Choice label={t('How often to check it')} name="every" value={String(page.reviewDays ?? '')} options={EVERY().some(([v]) => v === String(page.reviewDays ?? '')) ? EVERY() : [...EVERY(), [String(page.reviewDays), t('Every {0} days', page.reviewDays ?? 0)]]} />
       </Form>}
     </Dialog>
   );
 }
 
 function Files({ page }: { page: Page }) {
-  return <Dialog title="Files on this page"><div class="rows">{page.files.map((f) => <a class="row" key={f.id} href={`/files/${f.id}/${encodeURIComponent(f.name)}`} target="_blank" rel="noopener"><Icon i={Paperclip} /><span class="grow"><strong>{f.name}</strong><small>{size(f.size)}, {day(f.at)}</small></span></a>)}</div></Dialog>;
+  return <Dialog title={t('Files on this page')}><div class="rows">{page.files.map((f) => <a class="row" key={f.id} href={`/files/${f.id}/${encodeURIComponent(f.name)}`} target="_blank" rel="noopener"><Icon i={Paperclip} /><span class="grow"><strong>{f.name}</strong><small>{size(f.size)}, {day(f.at)}</small></span></a>)}</div></Dialog>;
 }
 
 // ---------- comments ----------
@@ -280,15 +280,15 @@ function Comments({ page, quote, clearQuote }: { page: Page; quote: string; clea
   return (
     <div class="comments">
       <Say key={quote} page={page} quote={quote} onSent={clearQuote} onDrop={clearQuote} />
-      {!threads.length && <p class="empty">No open comments. Select some words on the page to comment on them.</p>}
-      {threads.map((t) => (
-        <section class={`thread ${t.resolved ? 'resolved' : ''}`} key={t.id}>
-          {t.quote && <blockquote onClick={() => findText(t.quote)} title="Show on the page">{t.quote}</blockquote>}
-          {[t, ...data.filter((c) => c.thread === t.id)].map((c) => <One key={c.id} c={c} page={page} />)}
-          <div class="thread-foot">{!t.resolved && <Reply page={page} thread={t.id} />}<button type="button" class="link" onClick={() => attempt(() => api(`/comments/${t.id}`, { method: 'PATCH', body: { resolved: !t.resolved } }))}>{t.resolved ? 'Open again' : 'Resolve'}</button></div>
+      {!threads.length && <p class="empty">{t('No open comments. Select some words on the page to comment on them.')}</p>}
+      {threads.map((top) => (
+        <section class={`thread ${top.resolved ? 'resolved' : ''}`} key={top.id}>
+          {top.quote && <blockquote onClick={() => findText(top.quote)} title={t('Show on the page')}>{top.quote}</blockquote>}
+          {[top, ...data.filter((c) => c.thread === top.id)].map((c) => <One key={c.id} c={c} page={page} />)}
+          <div class="thread-foot">{!top.resolved && <Reply page={page} thread={top.id} />}<button type="button" class="link" onClick={() => attempt(() => api(`/comments/${top.id}`, { method: 'PATCH', body: { resolved: !top.resolved } }))}>{top.resolved ? t('Open again') : t('Resolve')}</button></div>
         </section>
       ))}
-      {closed > 0 && <button type="button" class="link" onClick={() => setDone(!done)}>{done ? 'Hide resolved' : `Show ${closed} resolved`}</button>}
+      {closed > 0 && <button type="button" class="link" onClick={() => setDone(!done)}>{done ? t('Hide resolved') : t('Show {0} resolved', closed)}</button>}
     </div>
   );
 }
@@ -298,9 +298,9 @@ function One({ c, page }: { c: Comment; page: Page }) {
   return (
     <div class="comment">
       <Avatar who={c.who} />
-      <div class="grow"><p class="who"><strong>{c.who?.name ?? 'Someone'}</strong><time title={exact(c.at)}>{ago(c.at)}{c.edited ? ', edited' : ''}</time>
-        {(mine || page.canManage) && <Menu label="Comment actions" icon={Ellipsis} items={[mine && { text: 'Edit', icon: Pencil, run: () => setEdit(true) }, { text: 'Delete', icon: Trash2, bad: true, run: () => confirmThen('Delete this comment?', c.thread ? 'It cannot be undone.' : 'Its replies are deleted too. It cannot be undone.', 'Delete comment', () => api(`/comments/${c.id}`, { method: 'DELETE' })) }]} />}</p>
-        {edit ? <Form action="Save" run={async (d) => { await api(`/comments/${c.id}`, { method: 'PATCH', body: { body: d.body } }); setEdit(false); }}><textarea name="body" rows={3} required defaultValue={c.body} aria-label="Edit comment" /></Form> : <Prose body={c.body} />}
+      <div class="grow"><p class="who"><strong>{c.who?.name ?? t('Someone')}</strong><time title={exact(c.at)}>{ago(c.at)}{c.edited ? t(', edited') : ''}</time>
+        {(mine || page.canManage) && <Menu label={t('Comment actions')} icon={Ellipsis} items={[mine && { text: t('Edit'), icon: Pencil, run: () => setEdit(true) }, { text: t('Delete'), icon: Trash2, bad: true, run: () => confirmThen(t('Delete this comment?'), c.thread ? t('It cannot be undone.') : t('Its replies are deleted too. It cannot be undone.'), t('Delete comment'), () => api(`/comments/${c.id}`, { method: 'DELETE' })) }]} />}</p>
+        {edit ? <Form action={t('Save')} run={async (d) => { await api(`/comments/${c.id}`, { method: 'PATCH', body: { body: d.body } }); setEdit(false); }}><textarea name="body" rows={3} required defaultValue={c.body} aria-label={t('Edit comment')} /></Form> : <Prose body={c.body} />}
         <Reactions c={c} />
       </div>
     </div>
@@ -313,7 +313,7 @@ function Reactions({ c }: { c: Comment }) {
   return (
     <div class="reactions">
       {c.reactions.map((r) => <button type="button" key={r.emoji} class={r.mine ? 'mine' : ''} aria-pressed={r.mine} title={r.names} onClick={() => set(r.emoji, !r.mine)}>{r.emoji} {r.count}</button>)}
-      {pick ? FACES.map((f) => <button type="button" key={`p${f}`} aria-label={f} onClick={() => set(f, true)}>{f}</button>) : <button type="button" class="add" aria-label="Add a reaction" title="Add a reaction" onClick={() => setPick(true)}><Icon i={Smile} size={14} /></button>}
+      {pick ? FACES.map((f) => <button type="button" key={`p${f}`} aria-label={f} onClick={() => set(f, true)}>{f}</button>) : <button type="button" class="add" aria-label={t('Add a reaction')} title={t('Add a reaction')} onClick={() => setPick(true)}><Icon i={Smile} size={14} /></button>}
     </div>
   );
 }
@@ -332,16 +332,16 @@ function Say({ page, quote, thread, onSent, onDrop }: { page: Page; quote?: stri
   const match = asked === null ? [] : people.filter((p) => p.name.toLowerCase().includes(asked) && p.name.toLowerCase() !== asked).slice(0, 5);
   return (
     <div class="say">
-      {quote && <blockquote>{quote}<IconButton i={X} label="Remove quote" onClick={onDrop} /></blockquote>}
-      <textarea ref={ref} rows={thread ? 2 : 3} placeholder={thread ? 'Reply' : 'Write a comment. Use @ to mention someone.'} aria-label={thread ? 'Reply' : 'Comment'} onInput={look} onBlur={() => setTimeout(() => setAsked(null), 150)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }} />
+      {quote && <blockquote>{quote}<IconButton i={X} label={t('Remove quote')} onClick={onDrop} /></blockquote>}
+      <textarea ref={ref} rows={thread ? 2 : 3} placeholder={thread ? t('Reply') : t('Write a comment. Use @ to mention someone.')} aria-label={thread ? t('Reply') : t('Comment')} onInput={look} onBlur={() => setTimeout(() => setAsked(null), 150)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }} />
       {match.length > 0 && <div class="mentions">{match.map((p) => <button type="button" key={p.id} onMouseDown={(e) => { e.preventDefault(); const el = ref.current!; const at = el.selectionStart; const before = el.value.slice(0, at).replace(/@[^@\n]*$/, `@${p.name} `); el.value = before + el.value.slice(at); el.setSelectionRange(before.length, before.length); setAsked(null); }}><Avatar who={p} size={20} />{p.name}</button>)}</div>}
-      <button type="button" class="primary small" onClick={() => void send()}>{thread ? 'Reply' : 'Comment'}</button>
+      <button type="button" class="primary small" onClick={() => void send()}>{thread ? t('Reply') : t('Comment')}</button>
     </div>
   );
 }
 function Reply({ page, thread }: { page: Page; thread: string }) {
   const [on, setOn] = useState(false);
-  return on ? <Say page={page} thread={thread} onSent={() => setOn(false)} /> : <button type="button" class="link" onClick={() => setOn(true)}>Reply</button>;
+  return on ? <Say page={page} thread={thread} onSent={() => setOn(false)} /> : <button type="button" class="link" onClick={() => setOn(true)}>{t('Reply')}</button>;
 }
 function findText(quote: string) {
   const root = document.querySelector('.paper .prose');
@@ -351,7 +351,7 @@ function findText(quote: string) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if ((n.textContent ?? '').replace(/\s+/g, ' ').toLowerCase().includes(start.slice(0, Math.max(8, Math.min(start.length, (n.textContent ?? '').trim().length))))) { const el = n.parentElement!; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); return; }
   }
-  toast('Those words are no longer on the page.');
+  toast(t('Those words are no longer on the page.'));
 }
 
 // ---------- history and suggestions ----------
@@ -372,12 +372,12 @@ export function Diff({ before, after }: { before: string; after: string }) {
         const lines = p.value.replace(/\n$/, '').split('\n');
         const first = i === 0;
         const last = i === parts.length - 1;
-        if (lines.length > 7) { if (!first) out.push({ kind: 'same', view: lines.slice(0, 2).join('\n') }); out.push({ kind: 'skip', view: `${lines.length - (first || last ? 2 : 4)} lines not changed` }); if (!last) out.push({ kind: 'same', view: lines.slice(-2).join('\n') }); } else out.push({ kind: 'same', view: p.value.replace(/\n$/, '') });
+        if (lines.length > 7) { if (!first) out.push({ kind: 'same', view: lines.slice(0, 2).join('\n') }); out.push({ kind: 'skip', view: count(lines.length - (first || last ? 2 : 4), '{0} line not changed', '{0} lines not changed') }); if (!last) out.push({ kind: 'same', view: lines.slice(-2).join('\n') }); } else out.push({ kind: 'same', view: p.value.replace(/\n$/, '') });
       }
     }
     return out;
   }, [before, after]);
-  if (before === after) return <p class="empty">The text did not change.</p>;
+  if (before === after) return <p class="empty">{t('The text did not change.')}</p>;
   return <div class="diff">{rows.map((r, n) => <div key={n} class={r.kind}>{r.view}</div>)}</div>;
 }
 function Versions({ page }: { page: Page }) {
@@ -386,37 +386,37 @@ function Versions({ page }: { page: Page }) {
     const View = () => {
       const { data: d, error } = useLoad(() => api<any>(`/pages/${page.id}/history/${v.id}`), []);
       return (
-        <Dialog title={`${v.who?.name ?? 'Someone'}, ${exact(v.at)}`} wide>
+        <Dialog title={`${v.who?.name ?? t('Someone')}, ${exact(v.at)}`} wide>
           {error && <p class="error">{error.message}</p>}
           {v.note && <p>{v.note}</p>}
           {d && <Diff before={d.before} after={d.body} />}
-          <div class="actions"><button type="button" class="plain" onClick={close}>Close</button>{page.canEdit && !newest && d && <button type="button" class="primary" onClick={async () => { if (await attempt(() => api(`/pages/${page.id}/history/${v.id}`, { method: 'POST' }), 'The page is back to that version')) { close(); bump(`page:${page.id}`); } }}>Go back to this version</button>}</div>
+          <div class="actions"><button type="button" class="plain" onClick={close}>{t('Close')}</button>{page.canEdit && !newest && d && <button type="button" class="primary" onClick={async () => { if (await attempt(() => api(`/pages/${page.id}/history/${v.id}`, { method: 'POST' }), t('The page is back to that version'))) { close(); bump(`page:${page.id}`); } }}>{t('Go back to this version')}</button>}</div>
         </Dialog>
       );
     };
     open(<View />);
   };
-  return <div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{v.who?.name ?? 'Someone'}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />AI</span>}</strong><small>{v.note || (n === data.length - 1 ? 'Created the page' : v.via === 'import' ? 'Imported' : v.via === 'api' ? 'Changed it with a script' : 'Edited')}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>;
+  return <div class="rows">{data?.map((v, n) => <button type="button" class="row" key={v.id} onClick={() => show(v, n === 0)}><Avatar who={v.who} size={28} /><span class="grow"><strong>{v.who?.name ?? t('Someone')}{(v.via === 'ai' || /^Accepted a suggestion from AI/.test(v.note)) && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('AI')}</span>}</strong><small>{v.note || (n === data.length - 1 ? t('Created the page') : v.via === 'import' ? t('Imported') : v.via === 'api' ? t('Changed it with a script') : t('Edited'))}</small></span><time title={exact(v.at)}>{ago(v.at)}</time></button>)}</div>;
 }
 export interface Suggestion { id: string; kind: 'edit' | 'new'; page: string | null; title: string; note: string; via: string; at: number; base: string; body: string; space: string; who: Person | null }
 export function SuggestionCard({ g, canEdit, onDone }: { g: Suggestion; canEdit: boolean; onDone: () => void }) {
   const decide = async (yes: boolean) => {
-    const r = await attempt(() => api<{ page: string | null }>(`/suggestions/${g.id}/${yes ? 'accept' : 'decline'}`, { method: 'POST' }), yes ? 'Accepted' : 'Declined');
+    const r = await attempt(() => api<{ page: string | null }>(`/suggestions/${g.id}/${yes ? 'accept' : 'decline'}`, { method: 'POST' }), yes ? t('Accepted') : t('Declined'));
     if (r) { onDone(); if (g.page) bump(`page:${g.page}`); else if (yes && r.page) go(`/p/${r.page}`); }
   };
   return (
     <section class="suggestion">
-      <p class="who"><Avatar who={g.who} /><strong>{g.who?.name}</strong>{g.via === 'ai' && <span class="ai-tag"><Icon i={Sparkles} size={12} />using AI</span>}<time title={exact(g.at)}>{ago(g.at)}</time></p>
-      <h3>{g.kind === 'new' ? `New page: ${g.title}` : g.title}</h3>
+      <p class="who"><Avatar who={g.who} /><strong>{g.who?.name}</strong>{g.via === 'ai' && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('using AI')}</span>}<time title={exact(g.at)}>{ago(g.at)}</time></p>
+      <h3>{g.kind === 'new' ? t('New page: {0}', g.title) : g.title}</h3>
       {g.note && <p>{g.note}</p>}
       <Diff before={g.base} after={g.body} />
-      {canEdit && <div class="actions"><button type="button" class="plain" onClick={() => void decide(false)}>Decline</button><button type="button" class="primary" onClick={() => void decide(true)}>Accept</button></div>}
+      {canEdit && <div class="actions"><button type="button" class="plain" onClick={() => void decide(false)}>{t('Decline')}</button><button type="button" class="primary" onClick={() => void decide(true)}>{t('Accept')}</button></div>}
     </section>
   );
 }
 function Suggestions({ page }: { page: Page }) {
   const { data, reload } = useLoad(() => api<Suggestion[]>(`/pages/${page.id}/suggestions`), [page.id, page.openSuggestions]);
-  return <div class="suggestions">{data?.length === 0 && <p class="empty">All reviewed.</p>}{data?.map((g) => <SuggestionCard key={g.id} g={g} canEdit={page.canEdit} onDone={reload} />)}</div>;
+  return <div class="suggestions">{data?.length === 0 && <p class="empty">{t('All reviewed.')}</p>}{data?.map((g) => <SuggestionCard key={g.id} g={g} canEdit={page.canEdit} onDone={reload} />)}</div>;
 }
 
 // ---------- sharing ----------
@@ -424,16 +424,16 @@ function Share({ page }: { page: Page }) {
   const { data, reload } = useLoad(() => api<any[]>(`/pages/${page.id}/shares`), []);
   const [made, setMade] = useState('');
   return (
-    <Dialog title="Share this page">
-      <p>Your team can already open it at this link.</p>
-      <Copy text={`${state.me!.base}/p/${page.id}`} label="Copy link" />
-      <h3>Share with anyone</h3>
-      {made ? <><p>Anyone with this link can read the page.</p><Copy text={made} label="Copy link" /></> : (
-        <Form action="Create public link" run={async (d) => { const r = await api<{ link: string }>(`/pages/${page.id}/shares`, { body: { subpages: !!d.subpages, password: d.password || undefined, days: d.days || undefined } }); setMade(r.link); reload(); }}>
-          <div class="pair"><Choice label="Works for" name="days" options={[['7', '7 days'], ['30', '30 days'], ['', 'Until I turn it off']]} value="30" /><Field label="Password (if you want one)" name="password" type="text" autocomplete="off" minLength={4} /></div>
-          <Check label="Include the pages inside this one" name="subpages" />
+    <Dialog title={t('Share this page')}>
+      <p>{t('Your team can already open it at this link.')}</p>
+      <Copy text={`${state.me!.base}/p/${page.id}`} label={t('Copy link')} />
+      <h3>{t('Share with anyone')}</h3>
+      {made ? <><p>{t('Anyone with this link can read the page.')}</p><Copy text={made} label={t('Copy link')} /></> : (
+        <Form action={t('Create public link')} run={async (d) => { const r = await api<{ link: string }>(`/pages/${page.id}/shares`, { body: { subpages: !!d.subpages, password: d.password || undefined, days: d.days || undefined } }); setMade(r.link); reload(); }}>
+          <div class="pair"><Choice label={t('Works for')} name="days" options={[['7', t('7 days')], ['30', t('30 days')], ['', t('Until I turn it off')]]} value="30" /><Field label={t('Password (if you want one)')} name="password" type="text" autocomplete="off" minLength={4} /></div>
+          <Check label={t('Include the pages inside this one')} name="subpages" />
         </Form>)}
-      {data && data.length > 0 && <><h3>Links that work now</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>Made by {s.by} {ago(s.at)}{s.expires ? `, ends ${ago(s.expires)}` : ''}{s.password ? ', needs a password' : ''}{s.subpages ? ', with pages inside' : ''}</small></span><button type="button" onClick={() => void navigator.clipboard?.writeText(s.link).then(() => toast('Link copied'))}>Copy</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), 'Link turned off'); setMade(''); reload(); }}>Turn off</button></div>)}</div></>}
+      {data && data.length > 0 && <><h3>{t('Links that work now')}</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>{[t('Made by {0} {1}', s.by, ago(s.at)), s.expires && t('ends {0}', ago(s.expires)), s.password && t('needs a password'), s.subpages && t('with pages inside')].filter(Boolean).join(', ')}</small></span><button type="button" onClick={() => void navigator.clipboard?.writeText(s.link).then(() => toast(t('Link copied')))}>{t('Copy')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), t('Link turned off')); setMade(''); reload(); }}>{t('Turn off')}</button></div>)}</div></>}
     </Dialog>
   );
 }

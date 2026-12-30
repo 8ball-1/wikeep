@@ -3,6 +3,7 @@ import * as sync from 'y-protocols/sync';
 import * as presence from 'y-protocols/awareness';
 import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
+import { t } from './lib.ts';
 
 export type LiveStatus = 'connecting' | 'saving' | 'saved' | 'offline';
 
@@ -82,7 +83,7 @@ export class LiveDoc {
     ws.onclose = (e) => {
       if (this.stopped) return;
       presence.removeAwarenessStates(this.presence, [...this.presence.getStates().keys()].filter((c) => c !== this.doc.clientID), this);
-      if (e.code === 4403 || e.code === 4401) { this.stop(); this.onRefused(e.code === 4401 ? 'You were signed out.' : 'Your access to this page changed.'); return; }
+      if (e.code === 4403 || e.code === 4401) { this.stop(); this.onRefused(e.code === 4401 ? t('You were signed out.') : t('Your access to this page changed.')); return; }
       this.mark('offline');
       this.retry = setTimeout(() => this.connect(), this.wait);
       this.wait = Math.min(this.wait * 2, 10_000);

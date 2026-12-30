@@ -1,6 +1,6 @@
 import { Bell, BookOpen, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { KEY, type Node, type Space, ago, api, attempt, count, go, keep, loadMe, loadTree, pagePath, set, state, toast, use, useLoad } from './lib.ts';
+import { type Node, type Space, KEY, ago, api, attempt, count, go, keep, loadMe, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { Avatar, Check, Choice, Dialog, Emoji, Field, Form, Icon, IconButton, Mark, Menu, close, confirmThen, editable, open, px } from './ui.tsx';
 
 const link = (path: string) => ({ href: path, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(path); } });
@@ -14,9 +14,9 @@ export function askTemplate(space: string, parent: string | null = null) {
   const List = () => {
     const { data } = useLoad(() => api<{ id: string; title: string; icon: string }[]>('/templates'), []);
     return (
-      <Dialog title="Start from a template">
-        {data?.length === 0 && <p>There are no templates yet. Open any page and choose “Use as a template” from its menu.</p>}
-        <div class="rows">{data?.map((t) => <button type="button" class="row" key={t.id} onClick={() => { close(); void newPage(space, parent, { title: t.title, from: t.id }); }}><Emoji icon={t.icon} fallback={<Icon i={LayoutTemplate} />} /><span>{t.title}</span></button>)}</div>
+      <Dialog title={t('Start from a template')}>
+        {data?.length === 0 && <p>{t('There are no templates yet. Open any page and choose “Use as a template” from its menu.')}</p>}
+        <div class="rows">{data?.map((p) => <button type="button" class="row" key={p.id} onClick={() => { close(); void newPage(space, parent, { title: p.title, from: p.id }); }}><Emoji icon={p.icon} fallback={<Icon i={LayoutTemplate} />} /><span>{p.title}</span></button>)}</div>
       </Dialog>
     );
   };
@@ -34,14 +34,14 @@ export function movePage(p: { id: string; title: string }, spaceId: string) {
     const [to, setTo] = useState(spaces.some((s) => s.id === spaceId) ? spaceId : spaces[0]?.id ?? '');
     const trees = use((s) => s.trees);
     useEffect(() => { if (to && !state.trees[to]) void loadTree(to); }, [to]);
-    const rows: [string, string][] = [['', 'Top of the space']];
+    const rows: [string, string][] = [['', t('Top of the space')]];
     const walk = (parent: string | null, depth: number) => { for (const n of trees[to] ?? []) if (n.parent === parent && n.id !== p.id) { rows.push([n.id, `${'\u2003'.repeat(depth)}${n.title}`]); walk(n.id, depth + 1); } };
     walk(null, 0);
     return (
-      <Dialog title={`Move “${p.title}”`}>
-        <Form action="Move page" cancel run={async (d) => { await api(`/pages/${p.id}/move`, { body: { space: to, parent: d.parent || null } }); if (d.parent) openBranch(d.parent); close(); toast('Moved'); }}>
-          <Choice label="Space" name="space" value={to} options={spaces.map((s) => [s.id, s.name])} onChange={setTo} />
-          <Choice key={to} label="Inside" name="parent" options={rows} hint="Pages under it move too." />
+      <Dialog title={t('Move “{0}”', p.title)}>
+        <Form action={t('Move page')} cancel run={async (d) => { await api(`/pages/${p.id}/move`, { body: { space: to, parent: d.parent || null } }); if (d.parent) openBranch(d.parent); close(); toast(t('Moved')); }}>
+          <Choice label={t('Space')} name="space" value={to} options={spaces.map((s) => [s.id, s.name])} onChange={setTo} />
+          <Choice key={to} label={t('Inside')} name="parent" options={rows} hint={t('Pages under it move too.')} />
         </Form>
       </Dialog>
     );
@@ -52,7 +52,7 @@ export function trashPage(p: { id: string; title: string }) {
   void attempt(async () => {
     await api(`/pages/${p.id}`, { method: 'DELETE' });
     if (state.path.startsWith(`/p/${p.id}`)) go('/');
-    toast(`Moved “${p.title}” to the trash`, { undo: () => void attempt(() => api(`/pages/${p.id}/restore`, { method: 'POST' }), 'Put back') });
+    toast(t('Moved “{0}” to the trash', p.title), { undo: () => void attempt(() => api(`/pages/${p.id}/restore`, { method: 'POST' }), t('Put back')) });
   });
 }
 
@@ -83,16 +83,16 @@ function Leaf({ n, nodes, depth, space, canEdit, current }: { n: Node; nodes: Ki
         onDragEnd={() => { dragging = null; }}
         onDragOver={(e) => { if (!dragging || dragging.id === n.id || !canEdit) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setOver(e.clientY - r.top < r.height * 0.3 ? 'before' : 'in'); }}
         onDragLeave={() => setOver('')} onDrop={drop}>
-        <button type="button" class={`twist ${has ? '' : 'none'} ${isOpen ? 'open' : ''}`} aria-label={isOpen ? `Close ${n.title}` : `Open ${n.title}`} aria-expanded={has ? isOpen : undefined} tabIndex={has ? 0 : -1} onClick={() => openBranch(n.id, !isOpen)}><Icon i={ChevronRight} size={14} /></button>
-        <a {...link(pagePath(n))} aria-current={current === n.id ? 'page' : undefined}><Emoji icon={n.icon} fallback={<Icon i={n.template ? LayoutTemplate : FileText} size={15} />} /><span class="name">{n.title}</span>{(n.fresh === 'due' || n.fresh === 'soon') && <span class={`due-dot ${n.fresh}`} title={n.fresh === 'due' ? 'Needs a check' : 'Needs a check soon'} />}</a>
+        <button type="button" class={`twist ${has ? '' : 'none'} ${isOpen ? 'open' : ''}`} aria-label={isOpen ? t('Close {0}', n.title) : t('Open {0}', n.title)} aria-expanded={has ? isOpen : undefined} tabIndex={has ? 0 : -1} onClick={() => openBranch(n.id, !isOpen)}><Icon i={ChevronRight} size={14} /></button>
+        <a {...link(pagePath(n))} aria-current={current === n.id ? 'page' : undefined}><Emoji icon={n.icon} fallback={<Icon i={n.template ? LayoutTemplate : FileText} size={15} />} /><span class="name">{n.title}</span>{(n.fresh === 'due' || n.fresh === 'soon') && <span class={`due-dot ${n.fresh}`} title={n.fresh === 'due' ? t('Needs a check') : t('Needs a check soon')} />}</a>
         {canEdit && <span class="leaf-tools">
-          <Menu label={`More for ${n.title}`} icon={Ellipsis} items={[
-            { text: 'Add a page inside', icon: Plus, run: () => void newPage(space, n.id) },
-            { text: 'Add from a template', icon: LayoutTemplate, run: () => askTemplate(space, n.id) },
-            { text: 'Move', icon: FolderInput, run: () => movePage(n, space) },
-            { text: 'Move to trash', icon: Trash2, bad: true, run: () => trashPage(n) },
+          <Menu label={t('More for {0}', n.title)} icon={Ellipsis} items={[
+            { text: t('Add a page inside'), icon: Plus, run: () => void newPage(space, n.id) },
+            { text: t('Add from a template'), icon: LayoutTemplate, run: () => askTemplate(space, n.id) },
+            { text: t('Move'), icon: FolderInput, run: () => movePage(n, space) },
+            { text: t('Move to trash'), icon: Trash2, bad: true, run: () => trashPage(n) },
           ]} />
-          <IconButton i={Plus} label={`Add a page inside ${n.title}`} onClick={() => void newPage(space, n.id)} />
+          <IconButton i={Plus} label={t('Add a page inside {0}', n.title)} onClick={() => void newPage(space, n.id)} />
         </span>}
       </div>
       {isOpen && <Branch nodes={nodes} parent={n.id} depth={depth + 1} space={space} canEdit={canEdit} current={current} />}
@@ -126,28 +126,28 @@ function SpaceTree({ s, current }: { s: Space; current: string }) {
       <div class="space-head" onDragOver={(e) => { if (dragging && canEdit) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); const d = dragging; if (d && canEdit) void attempt(() => api(`/pages/${d.id}/move`, { body: { space: s.id, parent: null } })); }}>
         <button type="button" class="space-name" aria-expanded={isOpen} onClick={() => openBranch(key, isOpen)}><Emoji icon={s.icon} fallback={<Icon i={BookOpen} size={16} />} /><span>{s.name}</span>{s.private && <Icon i={Lock} size={13} />}</button>
         <span class="leaf-tools">
-          <Menu label={`More for ${s.name}`} icon={Ellipsis} items={[
-            canEdit && { text: 'Add from a template', icon: LayoutTemplate, run: () => askTemplate(s.id) },
-            { text: 'Map of links', icon: Network, run: () => go(`/map/${s.id}`) },
-            { text: 'Space settings', icon: Settings, run: () => go(`/space/${s.id}`) },
-            canEdit && { text: 'Trash', icon: Trash2, run: () => go(`/space/${s.id}/trash`) },
+          <Menu label={t('More for {0}', s.name)} icon={Ellipsis} items={[
+            canEdit && { text: t('Add from a template'), icon: LayoutTemplate, run: () => askTemplate(s.id) },
+            { text: t('Map of links'), icon: Network, run: () => go(`/map/${s.id}`) },
+            { text: t('Space settings'), icon: Settings, run: () => go(`/space/${s.id}`) },
+            canEdit && { text: t('Trash'), icon: Trash2, run: () => go(`/space/${s.id}/trash`) },
           ]} />
-          {canEdit && <IconButton i={Plus} label={`Add a page to ${s.name}`} onClick={() => void newPage(s.id)} />}
+          {canEdit && <IconButton i={Plus} label={t('Add a page to {0}', s.name)} onClick={() => void newPage(s.id)} />}
         </span>
       </div>
       {isOpen && nodes && <Branch nodes={kids} parent={null} depth={0} space={s.id} canEdit={canEdit} current={current} />}
-      {isOpen && nodes?.length === 0 && canEdit && <button type="button" class="first-page" onClick={() => void newPage(s.id)}>Write the first page</button>}
+      {isOpen && nodes?.length === 0 && canEdit && <button type="button" class="first-page" onClick={() => void newPage(s.id)}>{t('Write the first page')}</button>}
     </section>
   );
 }
 
 export function newSpace() {
   open(
-    <Dialog title="New space">
-      <Form action="Create space" cancel run={async (d) => { const s = await api<{ id: string }>('/spaces', { body: { name: d.name, icon: d.icon, about: d.about, private: !!d.private } }); await loadMe(); close(); go(`/space/${s.id}`); }}>
-        <div class="pair"><Field label="Icon" name="icon" maxLength={8} placeholder="📚" class="tiny" /><Field label="Name" name="name" required maxLength={60} autofocus placeholder="Engineering" /></div>
-        <Field label="What it is for" name="about" maxLength={200} />
-        <Check label="Private" name="private" hint="Only people you add can see it. Admins cannot see it either." />
+    <Dialog title={t('New space')}>
+      <Form action={t('Create space')} cancel run={async (d) => { const s = await api<{ id: string }>('/spaces', { body: { name: d.name, icon: d.icon, about: d.about, private: !!d.private } }); await loadMe(); close(); go(`/space/${s.id}`); }}>
+        <div class="pair"><Field label={t('Icon')} name="icon" maxLength={8} placeholder="📚" class="tiny" /><Field label={t('Name')} name="name" required maxLength={60} autofocus placeholder={t('Engineering')} /></div>
+        <Field label={t('What it is for')} name="about" maxLength={200} />
+        <Check label={t('Private')} name="private" hint={t('Only people you add can see it. Admins cannot see it either.')} />
       </Form>
     </Dialog>);
 }
@@ -162,23 +162,23 @@ export function Sidebar() {
   return (
     <>
       {showing && <div class="menu-veil" onClick={() => set({ menu: false })} />}
-      <nav class={`side ${showing ? 'showing' : ''}`} aria-label="Pages">
+      <nav class={`side ${showing ? 'showing' : ''}`} aria-label={t('Pages')}>
         <div class="side-top">
           <a class="brand" {...link('/')}><Mark size={22} light /><span>{me.team}</span></a>
-          <button type="button" class="icon-button only-small" aria-label="Close menu" onClick={() => set({ menu: false })}><Icon i={X} /></button>
+          <button type="button" class="icon-button only-small" aria-label={t('Close menu')} onClick={() => set({ menu: false })}><Icon i={X} /></button>
         </div>
-        <button type="button" class="side-search" onClick={openPalette}><Icon i={Search} size={16} /><span>Search</span><kbd>{KEY} K</kbd></button>
-        <a class={`side-link ${path === '/' ? 'current' : ''}`} {...link('/')}><Icon i={House} size={17} />Home</a>
-        <a class={`side-link ${path === '/care' ? 'current' : ''}`} {...link('/care')}><Icon i={HeartPulse} size={17} />Needs care</a>
-        {me.canAsk && <a class={`side-link ${path.startsWith('/ask') ? 'current' : ''}`} {...link('/ask')}><Icon i={Sparkles} size={17} />Ask</a>}
-        <a class={`side-link ${path === '/notices' ? 'current' : ''}`} {...link('/notices')}><Icon i={Bell} size={17} />Notices{me.unread > 0 && <span class="badge">{me.unread}</span>}</a>
+        <button type="button" class="side-search" onClick={openPalette}><Icon i={Search} size={16} /><span>{t('Search')}</span><kbd>{KEY} K</kbd></button>
+        <a class={`side-link ${path === '/' ? 'current' : ''}`} {...link('/')}><Icon i={House} size={17} />{t('Home')}</a>
+        <a class={`side-link ${path === '/care' ? 'current' : ''}`} {...link('/care')}><Icon i={HeartPulse} size={17} />{t('Needs care')}</a>
+        {me.canAsk && <a class={`side-link ${path.startsWith('/ask') ? 'current' : ''}`} {...link('/ask')}><Icon i={Sparkles} size={17} />{t('Ask')}</a>}
+        <a class={`side-link ${path === '/notices' ? 'current' : ''}`} {...link('/notices')}><Icon i={Bell} size={17} />{t('Notices')}{me.unread > 0 && <span class="badge">{me.unread}</span>}</a>
         <div class="trees">
           {me.spaces.map((s) => <SpaceTree key={s.id} s={s} current={current} />)}
-          {me.user.role !== 'guest' && <button type="button" class="side-link quiet" onClick={newSpace}><Icon i={Plus} size={16} />New space</button>}
+          {me.user.role !== 'guest' && <button type="button" class="side-link quiet" onClick={newSpace}><Icon i={Plus} size={16} />{t('New space')}</button>}
         </div>
         <div class="side-foot">
           <a class="me" {...link('/settings')}><Avatar who={me.user} size={28} /><span>{me.user.name}</span></a>
-          <IconButton i={LogOut} label="Sign out" onClick={async () => { await attempt(() => api('/logout', { method: 'POST' })); location.href = '/'; }} />
+          <IconButton i={LogOut} label={t('Sign out')} onClick={async () => { await attempt(() => api('/logout', { method: 'POST' })); location.href = '/'; }} />
         </div>
       </nav>
     </>
@@ -207,23 +207,23 @@ function Palette() {
     if (!q.trim()) { setFound(null); setAt(0); return; }
     let live = true;
     const tag = /^#(\S+)\s*(.*)$/.exec(q.trim());
-    const t = setTimeout(() => { api<Found[]>(tag ? `/search?tag=${encodeURIComponent(tag[1]!)}&q=${encodeURIComponent(tag[2]!)}` : `/search?q=${encodeURIComponent(q)}`).then((r) => { if (live) { setFound(r); setAt(0); setFailed(''); } }, (e) => live && setFailed(e.message)); }, 60);
-    return () => { live = false; clearTimeout(t); };
+    const wait = setTimeout(() => { api<Found[]>(tag ? `/search?tag=${encodeURIComponent(tag[1]!)}&q=${encodeURIComponent(tag[2]!)}` : `/search?q=${encodeURIComponent(q)}`).then((r) => { if (live) { setFound(r); setAt(0); setFailed(''); } }, (e) => live && setFailed(e.message)); }, 60);
+    return () => { live = false; clearTimeout(wait); };
   }, [q]);
   const space = state.me!.spaces.find((s) => s.level >= 2);
   const here = /^\/p\/([a-z0-9]+)/.exec(state.path)?.[1];
-  const home = Object.entries(state.trees).find(([, t]) => t.some((n) => n.id === here))?.[0];
+  const home = Object.entries(state.trees).find(([, l]) => l.some((n) => n.id === here))?.[0];
   const target = home && editable(home) ? home : space?.id;
   const rows: { key: string; run: () => void; view: any }[] = found
-    ? found.map((f) => ({ key: f.id, run: () => go(pagePath(f)), view: <><Emoji icon={f.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong><Marked text={f.title} marks={f.titleMarks} /></strong><small class="where">{[f.space.name, ...f.above].join(' / ')}</small><span class="hit">{f.file ? <>File: {f.file}</> : <Marked text={f.hit.text} marks={f.hit.marks} />}</span></span></> }))
+    ? found.map((f) => ({ key: f.id, run: () => go(pagePath(f)), view: <><Emoji icon={f.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong><Marked text={f.title} marks={f.titleMarks} /></strong><small class="where">{[f.space.name, ...f.above].join(' / ')}</small><span class="hit">{f.file ? <>{tx('File: {0}', f.file)}</> : <Marked text={f.hit.text} marks={f.hit.marks} />}</span></span></> }))
     : recent.map((r) => ({ key: r.id, run: () => go(pagePath(r)), view: <><Emoji icon={r.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{r.title}</strong><small class="where">{r.space}</small></span></> }));
-  if (q.trim() && state.me!.canAsk && !q.trim().startsWith('#')) rows.push({ key: 'ask', run: () => go(`/ask?q=${encodeURIComponent(q.trim())}`), view: <><Icon i={Sparkles} /><span class="grow">Ask the wiki: <b>{q.trim()}</b></span></> });
-  if (q.trim() && target && !q.trim().startsWith('#')) rows.push({ key: 'new', run: () => void newPage(target, null, { title: q.trim() }), view: <><Icon i={Plus} /><span class="grow">Create a page called <b>{q.trim()}</b></span></> });
+  if (q.trim() && state.me!.canAsk && !q.trim().startsWith('#')) rows.push({ key: 'ask', run: () => go(`/ask?q=${encodeURIComponent(q.trim())}`), view: <><Icon i={Sparkles} /><span class="grow">{tx('Ask the wiki: {0}', <b>{q.trim()}</b>)}</span></> });
+  if (q.trim() && target && !q.trim().startsWith('#')) rows.push({ key: 'new', run: () => void newPage(target, null, { title: q.trim() }), view: <><Icon i={Plus} /><span class="grow">{tx('Create a page called {0}', <b>{q.trim()}</b>)}</span></> });
   useEffect(() => { list.current?.children[at]?.scrollIntoView({ block: 'nearest' }); }, [at]);
   return (
     <div class="veil top" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div class="palette" role="dialog" aria-modal="true" aria-label="Search">
-        <div class="palette-in"><Icon i={Search} /><input ref={(el) => { el?.focus(); }} value={q} placeholder="Search pages, or type #tag" role="combobox" aria-expanded="true" aria-controls="found" aria-activedescendant={rows[at] ? `f-${rows[at]!.key}` : undefined} aria-label="Search pages"
+      <div class="palette" role="dialog" aria-modal="true" aria-label={t('Search')}>
+        <div class="palette-in"><Icon i={Search} /><input ref={(el) => { el?.focus(); }} value={q} placeholder={t('Search pages, or type #tag')} role="combobox" aria-expanded="true" aria-controls="found" aria-activedescendant={rows[at] ? `f-${rows[at]!.key}` : undefined} aria-label={t('Search pages')}
           onInput={(e) => setQ(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setAt((x) => Math.min(x + 1, rows.length - 1)); }
@@ -231,9 +231,9 @@ function Palette() {
             if (e.key === 'Enter' && !e.isComposing && rows[at]) { e.preventDefault(); close(); rows[at]!.run(); }
             if (e.key === 'Escape') close();
           }} /></div>
-        {!found && recent.length > 0 && <p class="palette-label">Pages you opened lately</p>}
+        {!found && recent.length > 0 && <p class="palette-label">{t('Pages you opened lately')}</p>}
         <div id="found" role="listbox" ref={list} class="palette-list">{rows.map((r, n) => <button type="button" id={`f-${r.key}`} role="option" aria-selected={n === at} key={r.key} class={`row ${n === at ? 'on' : ''}`} onMouseMove={() => n !== at && setAt(n)} onClick={() => { close(); r.run(); }}>{r.view}</button>)}</div>
-        {found?.length === 0 && <p class="palette-label">No page matches “{q.trim()}”.</p>}
+        {found?.length === 0 && <p class="palette-label">{tx('No page matches “{0}”.', q.trim())}</p>}
         {failed && <p class="palette-label error">{failed}</p>}
       </div>
     </div>
@@ -242,17 +242,17 @@ function Palette() {
 
 // ---------- notices ----------
 const SAY: Record<string, (who: string) => string> = {
-  mention: (w) => `${w} mentioned you`, reply: (w) => `${w} replied to you`, comment: (w) => `${w} commented`, suggestion: (w) => `${w} suggested an edit`, changed: (w) => `${w} changed a page you follow`, due: () => 'Time to check this page is still correct',
+  mention: (w) => t('{0} mentioned you', w), reply: (w) => t('{0} replied to you', w), comment: (w) => t('{0} commented', w), suggestion: (w) => t('{0} suggested an edit', w), changed: (w) => t('{0} changed a page you follow', w), due: () => t('Time to check this page is still correct'),
 };
 export function Notices() {
   const unread = use((s) => s.me!.unread);
   const { data, error } = useLoad(() => api<any[]>('/notices'), [unread]);
-  useEffect(() => { if (data?.some((n) => !n.read)) { const t = setTimeout(() => void api('/notices/read', { method: 'POST' }).then(loadMe), 1500); return () => clearTimeout(t); } return undefined; }, [data]);
+  useEffect(() => { if (data?.some((n) => !n.read)) { const wait = setTimeout(() => void api('/notices/read', { method: 'POST' }).then(loadMe), 1500); return () => clearTimeout(wait); } return undefined; }, [data]);
   return (
-    <div class="sheet"><h1>Notices</h1>
+    <div class="sheet"><h1>{t('Notices')}</h1>
       {error && <p class="error">{error.message}</p>}
-      {data?.length === 0 && <p class="empty">Nothing yet. You will see it here when someone mentions you, replies to you, or a page you look after needs a check.</p>}
-      <div class="rows">{data?.map((n) => <a class={`row ${n.read ? '' : 'unread'}`} key={n.id} {...link(pagePath({ id: n.page, title: n.title }))}>{n.who ? <Avatar who={n.who} size={30} /> : <Icon i={HeartPulse} size={24} />}<span class="grow"><strong>{(SAY[n.kind] ?? (() => n.kind))(n.who?.name ?? 'Someone')}</strong><small>{n.title}</small></span><time>{ago(n.at)}</time></a>)}</div>
+      {data?.length === 0 && <p class="empty">{t('Nothing yet. You will see it here when someone mentions you, replies to you, or a page you look after needs a check.')}</p>}
+      <div class="rows">{data?.map((n) => <a class={`row ${n.read ? '' : 'unread'}`} key={n.id} {...link(pagePath({ id: n.page, title: n.title }))}>{n.who ? <Avatar who={n.who} size={30} /> : <Icon i={HeartPulse} size={24} />}<span class="grow"><strong>{(SAY[n.kind] ?? (() => n.kind))(n.who?.name ?? t('Someone'))}</strong><small>{n.title}</small></span><time>{ago(n.at)}</time></a>)}</div>
     </div>
   );
 }
@@ -261,13 +261,13 @@ export function Notices() {
 export function Trash({ space }: { space: string }) {
   const s = use((x) => x.me!.spaces.find((y) => y.id === space));
   const { data, error, reload } = useLoad(() => api<any[]>(`/spaces/${space}/trash`), [space]);
-  if (error) return <div class="sheet"><h1>Trash</h1><p class="error">{error.message}</p></div>;
+  if (error) return <div class="sheet"><h1>{t('Trash')}</h1><p class="error">{error.message}</p></div>;
   return (
-    <div class="sheet"><h1>Trash in {s?.name}</h1>
-      {data?.length === 0 && <p class="empty">The trash is empty.</p>}
-      <div class="rows">{data?.map((p) => <div class="row" key={p.id}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>Trashed {ago(p.at)}{p.inside ? <>, {count(p.inside, 'with {0} page inside', 'with {0} pages inside')}</> : ''}</small></span>
-        <button type="button" onClick={async () => { await attempt(() => api(`/pages/${p.id}/restore`, { method: 'POST' }), 'Put back'); reload(); }}>Put back</button>
-        <button type="button" class="plain bad" onClick={() => confirmThen(`Delete “${p.title}” forever?`, 'This also deletes its history, comments and files, and any pages inside it. It cannot be undone.', 'Delete forever', async () => { await api(`/pages/${p.id}/forever`, { method: 'DELETE' }); reload(); return true; })}>Delete forever</button></div>)}</div>
+    <div class="sheet"><h1>{tx('Trash in {0}', s?.name)}</h1>
+      {data?.length === 0 && <p class="empty">{t('The trash is empty.')}</p>}
+      <div class="rows">{data?.map((p) => <div class="row" key={p.id}><Emoji icon={p.icon} fallback={<Icon i={FileText} />} /><span class="grow"><strong>{p.title}</strong><small>{t('Trashed {0}', ago(p.at))}{p.inside ? `, ${count(p.inside, 'with {0} page inside', 'with {0} pages inside')}` : ''}</small></span>
+        <button type="button" onClick={async () => { await attempt(() => api(`/pages/${p.id}/restore`, { method: 'POST' }), t('Put back')); reload(); }}>{t('Put back')}</button>
+        <button type="button" class="plain bad" onClick={() => confirmThen(t('Delete “{0}” forever?', p.title), t('This also deletes its history, comments and files, and any pages inside it. It cannot be undone.'), t('Delete forever'), async () => { await api(`/pages/${p.id}/forever`, { method: 'DELETE' }); reload(); return true; })}>{t('Delete forever')}</button></div>)}</div>
     </div>
   );
 }

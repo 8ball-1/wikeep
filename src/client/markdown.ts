@@ -42,7 +42,7 @@ export function render(md: string, opts: RenderOptions = {}): string {
         used.set(base, n + 1);
         const id = n ? `${base}-${n}` : base;
         const inner = this.parser.parseInline(tokens);
-        return `<h${depth} id="s-${esc(id)}">${inner}<a class="anchor" href="#${esc(id)}" aria-label="Link to this heading">#</a></h${depth}>`;
+        return `<h${depth} id="s-${esc(id)}">${inner}<a class="anchor" href="#${esc(id)}" aria-label="${esc(t('Link to this heading'))}">#</a></h${depth}>`;
       },
       code({ text, lang }: Tokens.Code) {
         const name = /^[\w+#.-]+/.exec(lang ?? '')?.[0] ?? '';
@@ -106,7 +106,7 @@ export async function enhance(el: HTMLElement, dark: boolean) {
     b.className = 'copy';
     b.type = 'button';
     b.textContent = t('Copy');
-    b.onclick = () => navigator.clipboard.writeText(c.textContent ?? '').then(() => { b.textContent = t('Copied'); setTimeout(() => { b.textContent = t('Copy'); }, 1500); }, () => { b.textContent = 'Press Ctrl C'; });
+    b.onclick = () => navigator.clipboard.writeText(c.textContent ?? '').then(() => { b.textContent = t('Copied'); setTimeout(() => { b.textContent = t('Copy'); }, 1500); }, () => { b.textContent = t('Press Ctrl C'); });
     box.append(b);
   }
   const jobs: Promise<unknown>[] = [];
@@ -132,7 +132,7 @@ export async function enhance(el: HTMLElement, dark: boolean) {
           document.getElementById(`ddiagram-${diagrams}`)?.remove();
           const p = document.createElement('p');
           p.className = 'diagram-error';
-          p.textContent = `This diagram has a mistake: ${String((e as Error).message).split('\n').slice(0, 2).join(' ')}`;
+          p.textContent = t('This diagram has a mistake: {0}', String((e as Error).message).split('\n').slice(0, 2).join(' '));
           b.prepend(p);
         }
       }
