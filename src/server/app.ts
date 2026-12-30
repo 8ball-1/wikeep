@@ -614,15 +614,19 @@ export function createApp(db: Db, opts: Options) {
   });
 
   // access keys
-  on('GET', '/api/keys', (c) => { full(c.actor); return db.all('SELECT id, name, scope, created_at at, used_at used FROM tokens WHERE user_id = ? ORDER BY created_at DESC', c.actor.user.id); });
+  on('GET', '/api/keys', (c) => { full(c.actor); return db.all('SELECT id, name, scope, created_at at, used_at used, expires_at ends FROM tokens WHERE user_id = ? ORDER BY created_at DESC', c.actor.user.id); });
   on('POST', '/api/keys', async (c) => {
     full(c.actor);
     const b = await json(c);
     if (!['read', 'suggest', 'write'].includes(b.scope)) throw new Fail(400, 'Choose what the key may do.');
+    const days = b.days ?? null;
+    if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 3650)) throw new Fail(400, 'Choose between 1 and 3650 days.');
     const key = secret('wk_');
-    db.run('INSERT INTO tokens (id, user_id, name, hash, scope, created_at) VALUES (?, ?, ?, ?, ?, ?)', newId(), c.actor.user.id, goodText(b.name, 'Name', 60), sha(key), b.scope, Date.now());
-    log(db, c.actor, 'key.created', `${b.name} (${b.scope})`, c.ip);
-    return { key };
+    const now = Date.now();
+    const ends = days === null ? null : now + days * DAY;
+    db.run('INSERT INTO tokens (id, user_id, name, hash, scope, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId(), c.actor.user.id, goodText(b.name, 'Name', 60), sha(key), b.scope, now, ends);
+    log(db, c.actor, 'key.created', `${b.name} (${b.scope}${ends ? `, ends ${new Date(ends).toISOString().slice(0, 10)}` : ''})`, c.ip);
+    return { key, ends };
   });
   on('DELETE', '/api/keys/:id', (c) => { full(c.actor); db.run('DELETE FROM tokens WHERE id = ? AND user_id = ?', c.p[0]!, c.actor.user.id); log(db, c.actor, 'key.removed', '', c.ip); return { ok: true }; });
 
@@ -1046,10 +1050,11 @@ export function createApp(db: Db, opts: Options) {
   anyone('GET', '/s/:share/files/:id/.*', (c) => { const s = openShare(c.req, c.p[0]!); const f = files.info(c.p[1]!); if (!f || !inShare(s, f.page_id)) throw notFound('That file'); sendFile(c, f.id); });
 
   anyone('POST', '/mcp', async (c) => {
-    const a = identify(c.req);
+    const askForKey = () => { limit(`mcp:${c.ip}`, 300); c.res.setHeader('www-authenticate', 'Bearer'); };
+    let a: Actor | null;
+    try { a = identify(c.req); } catch (e) { askForKey(); throw e; }
     if (!a || a.via !== 'api') {
-      limit(`mcp:${c.ip}`, 300);
-      c.res.setHeader('www-authenticate', 'Bearer');
+      askForKey();
       throw new Fail(401, 'Send an access key from Settings as "Authorization: Bearer <key>".');
     }
     let msg: unknown;
@@ -1193,7 +1198,8 @@ export function createApp(db: Db, opts: Options) {
     if (!id) return refuse('404 Not Found');
     if (!req.headers.origin || !sameSite(req)) return refuse('403 Forbidden');
     db.look();
-    const actor = identify(req);
+    let actor: Actor | null = null;
+    try { actor = identify(req); } catch { /* a key that has ended */ }
     if (!actor || actor.scope !== 'full' || mustTwoStep(actor)) return refuse('401 Unauthorized');
     try { access.page(actor, id); } catch { return refuse('404 Not Found'); }
     sockets.handleUpgrade(req, socket, head, (ws) => { try { live.join(ws, actor, id); } catch { ws.close(1011); } });

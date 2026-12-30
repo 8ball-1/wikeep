@@ -232,6 +232,10 @@ export const MIGRATIONS = [
   CREATE INDEX revisions_loose ON revisions (page_id, saved_at) WHERE pack IS NULL;
   CREATE INDEX revisions_pack ON revisions (pack) WHERE pack IS NOT NULL;
   `,
+  // Access keys can end by themselves. Keys without a date go on until someone removes them.
+  `
+  ALTER TABLE tokens ADD COLUMN expires_at INTEGER;
+  `,
 ];
 
 /** Which version of the data this program writes. */
