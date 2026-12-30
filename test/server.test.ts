@@ -41,6 +41,27 @@ describe('getting in', () => {
     assert.equal(r.status, 403);
     await assert.rejects(new Typist(w.base, await w.page(w.owner), w.owner.cookie, 'https://evil.example').ready, /403/);
   });
+  it('answers HEAD like GET, but without a body and without changing anything', async () => {
+    const ask = async (who: Who, path: string, method: string) => { const r = await who.raw(path, { method }); return { status: r.status, type: r.headers.get('content-type'), body: await r.text() }; };
+    const page = await w.page(w.owner);
+    const file = (await (await w.owner.raw(`/api/pages/${page}/files?name=a.txt`, { method: 'POST', body: 'some text' })).json()).url;
+    const reader = w.as({ authorization: `Bearer ${await w.key(w.owner, 'read')}` });
+    for (const [who, path, status] of [
+      [w.nobody, '/healthz', 200], [w.nobody, '/custom.css', 200], [w.nobody, '/api/me', 200], [w.nobody, '/api/shared/nothing', 404],
+      [w.nobody, '/api/home', 401], [w.nobody, file, 401],
+      [w.owner, '/api/home', 200], [w.owner, `/api/pages/${page}/history`, 200], [w.owner, file, 200], [reader, '/api/home', 200],
+    ] as const) {
+      const get = await ask(who, path, 'GET');
+      const before = w.db.get('SELECT total_changes() n');
+      assert.equal(get.status, status, path);
+      assert.deepEqual(await ask(who, path, 'HEAD'), { ...get, body: '' }, path);
+      assert.deepEqual(w.db.get('SELECT total_changes() n'), before, path);
+    }
+    const before = w.db.get('SELECT total_changes() n');
+    for (const path of [`/api/pages/${page}`, `/api/spaces/${w.team}/export`, '/api/stream', '/api/sso/any', '/api/sso/any/back', '/api/logout']) assert.equal((await w.owner.raw(path, { method: 'HEAD' })).status, 404, path);
+    assert.deepEqual(w.db.get('SELECT total_changes() n'), before);
+    assert.equal((await w.owner.get('/me')).status, 200, 'still signed in');
+  });
   it('uses each invite once', async () => {
     const { data } = await w.owner.post('/invites', { role: 'member' });
     const token = data.link.split('/').pop();
