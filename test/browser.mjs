@@ -288,6 +288,23 @@ try {
     await olga.locator('.plugin-block td', { hasText: '450' }).waitFor();
     if (shots) { await olga.setViewportSize({ width: 1380, height: 1900 }); await shot(olga, 'plugins'); await olga.setViewportSize({ width: 1380, height: 860 }); }
   });
+  await step('reads the numbers in a chart, also with words around them', async () => {
+    const values = { '12 people': '12', '3 Employees': '3', '40 €': '40', '-$5': '-5', '1 200 km2': '1200', '3 e2e tests': '3', '1e3': '1000', '-5': '-5', '2.5': '2.5', '12, 9 people': '12, 9' };
+    const wrong = ['none', '12 (3 new)', '5-7 people', '10:30', '1.2.3'];
+    const [read, errors] = await olga.evaluate(async ([values, wrong]) => {
+      let draw;
+      (await import('/plugins/chart/client.js')).default({ block: (_name, plugin) => { draw = plugin.draw; } });
+      const label = (value) => { const el = document.createElement('div'); draw(el, `Jan: 1\nFeb: ${value}`); return el.querySelector('svg').getAttribute('aria-label').split('; Feb ')[1]; };
+      const error = (value) => { try { return label(value); } catch (e) { return e.message; } };
+      return [values.map(label), wrong.map(error)];
+    }, [Object.keys(values), wrong]);
+    assert.deepEqual(read, Object.values(values));
+    assert.deepEqual(errors, wrong.map((v) => `Every value must be a number. Check this line: "Feb: ${v}"`));
+    await olga.goto(`${base}/p/${await make('Team', ['```chart', 'Sales: 12 people', '```', '', '```chart', 'Sales: 12 people', 'Support: some', '```'].join('\n'))}`);
+    await olga.getByRole('img', { name: 'Chart: Sales 12' }).waitFor();
+    await olga.getByText('Check this line: "Support: some"').waitFor();
+    await shot(olga, 'chart-words');
+  });
   await step('shows a page as slides', async () => {
     await olga.goto(`${base}/present/${rich}`, { waitUntil: 'commit' });
     await olga.keyboard.press('ArrowRight').catch(() => {}); // an impatient presenter
