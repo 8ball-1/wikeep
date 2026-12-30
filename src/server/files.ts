@@ -39,6 +39,23 @@ export class Files {
     writeFileSync(this.path(id), data);
     return this.note(id, pageId, name, data.length, userId);
   }
+  /** Gives a new page its own entry for every file in a text it copies, and returns the text with links to those. A file this person cannot open stays with its own page. */
+  copyInto(actor: Actor, pageId: string, body: string): string {
+    const copies = new Map<string, string>();
+    return body.replace(/(?<![\w./-])\/files\/([a-z0-9]{16})(?=\/)/g, (link, id: string) => {
+      if (!copies.has(id)) copies.set(id, this.copy(actor, pageId, id) ?? id);
+      return link.replace(id, copies.get(id)!);
+    });
+  }
+  private copy(actor: Actor, pageId: string, from: string): string | null {
+    const f = this.info(from);
+    if (!f || !this.exists(from)) return null;
+    try { this.access.page(actor, f.page_id, 1, true); } catch (e) { if (e instanceof Fail) return null; throw e; }
+    const id = newId(16);
+    second(this.path(from), this.path(id));
+    this.note(id, pageId, f.name, f.size, actor.user.id);
+    return id;
+  }
   private note(id: string, pageId: string, name: string, size: number, userId: string) {
     const safe = cleanName(name);
     this.db.run('INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?)', id, pageId, safe, TYPES[safe.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream', size, userId, Date.now());
@@ -138,6 +155,9 @@ export async function writeTree(db: Db, files: Files, spaceId: string, dir: stri
 
 // ---------- full copies ----------
 
+/** Files never change once they are here, so on the same disk a second name for one is as good as a second copy and takes no room. */
+function second(from: string, to: string) { try { linkSync(from, to); } catch { copyFileSync(from, to); } }
+
 /** Makes a complete copy of the wiki and checks it. It only gets its name once it is whole, so a half-made copy is never mistaken for one. */
 export function backup(db: Db, dir: string) {
   if (existsSync(join(dir, 'wiki.db'))) throw new Error(`${dir} already holds a backup. Choose a new folder.`);
@@ -152,8 +172,7 @@ export function backup(db: Db, dir: string) {
     for (const f of made.files) {
       const from = join(db.dir, 'files', f);
       if (!existsSync(from)) continue;
-      // Files never change once they are here, so on the same disk a second name for one is as good as a second copy and takes no room.
-      try { linkSync(from, join(part, 'files', f)); } catch { copyFileSync(from, join(part, 'files', f)); }
+      second(from, join(part, 'files', f));
       bytes += statSync(from).size;
       count++;
     }

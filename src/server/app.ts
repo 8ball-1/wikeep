@@ -737,7 +737,7 @@ export function createApp(db: Db, opts: Options) {
   });
 
   // pages
-  on('POST', '/api/pages', async (c) => { const b = await json(c); return { id: pages.create(c.actor, { space: String(b.space ?? ''), parent: b.parent, title: b.title, body: typeof b.body === 'string' ? b.body : '', icon: typeof b.icon === 'string' ? b.icon : '', from: b.from }) }; });
+  on('POST', '/api/pages', async (c) => { const b = await json(c); return { id: pages.create(c.actor, { space: String(b.space ?? ''), parent: b.parent, title: b.title, body: typeof b.body === 'string' ? b.body : '', icon: typeof b.icon === 'string' ? b.icon : '', from: b.from, files: (page, body) => files.copyInto(c.actor, page, body) }) }; });
   on('GET', '/api/pages/:id', (c) => { const p = pages.read(c.actor, c.p[0]!); if (c.actor.via === 'web' && !p.trashedAt) pages.visited(c.actor, p.id); return p; });
   on('PATCH', '/api/pages/:id', async (c) => { pages.details(c.actor, c.p[0]!, await json(c)); return { ok: true }; });
   on('PUT', '/api/pages/:id/body', async (c) => { const b = await json(c); if (typeof b.body !== 'string') throw new Fail(400, 'Send the page text as "body".'); pages.write(c.actor, c.p[0]!, () => b.body, typeof b.note === 'string' ? b.note.slice(0, 500) : ''); return { ok: true }; });
