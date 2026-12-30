@@ -291,11 +291,15 @@ describe('chat apps, webhooks and Ask', () => {
     await w.page(w.owner, { title: 'Benefits', body: 'Ask HR about coverage.' });
     await w.page(w.owner, { title: 'How you use the app' });
     await w.owner.put('/admin/ask', { url: `${base}/v1`, model: 'm', key: 'aikey' });
+    await w.page(w.owner, { title: 'Company handbook', body: 'Read it here.' });
+    await w.page(w.owner, { title: 'Support', body: 'Contact IT.' });
     const titles = async (question: string) => {
       const r = await w.owner.raw('/api/ask', { method: 'POST', body: JSON.stringify({ question }), headers: { 'content-type': 'application/json' } });
       return JSON.parse((await r.text()).split('\n')[0]!.slice(6)).pages.map((p: { title: string }) => p.title);
     };
     assert.deepEqual(await titles('How do I use the VPN?'), ['Remote access']);
+    assert.deepEqual(await titles('What does IT do?'), ['Support']);
+    assert.deepEqual(await titles('Are there any holidays?'), ['Holiday policy']);
     assert.deepEqual(await titles('HR'), ['Benefits']);
     assert.deepEqual(await titles('the how you'), []);
   });

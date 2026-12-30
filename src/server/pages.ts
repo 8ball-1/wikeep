@@ -163,9 +163,9 @@ export class Pages {
       WHERE pages_fts MATCH ? AND ${visible} ORDER BY bm25(pages_fts, 6.0, 1.0) LIMIT ${limit}`, long.map((w) => `"${w}"`).join(' OR '), ...allowed) : [];
     // A two-letter acronym is too short for the trigram index. Match it as a whole word.
     if (short.length && rows.length < limit) {
-      const matches = short.map(() => "(' ' || lower(p.title || ' ' || p.body) || ' ') GLOB ?").join(' OR ');
+      const matches = short.map(() => "(' ' || (p.title || ' ' || p.body) || ' ') GLOB ?").join(' OR ');
       const extra = this.db.all<any>(`SELECT ${fields} FROM pages p JOIN spaces s ON s.id = p.space_id
-        WHERE ${visible} AND (${matches}) LIMIT ${limit}`, ...allowed, ...short.map((w) => `*[^a-z0-9]${w}[^a-z0-9]*`));
+        WHERE ${visible} AND (${matches}) LIMIT ${limit}`, ...allowed, ...short.map((w) => `*[^A-Za-z0-9]${w.toUpperCase()}[^A-Za-z0-9]*`));
       const seen = new Set(rows.map((r) => r.id));
       rows.push(...extra.filter((r) => !seen.has(r.id)).slice(0, limit - rows.length));
     }
@@ -569,7 +569,7 @@ export class Pages {
   }
 }
 
-const COMMON = new Set('and are but can did for get had has her him his how its may not our she the too use was who why you about above after again also been before being below between both cannot come could does doing done down each find from have having here into just know like made make many more most much must need only other over same should some such take tell than that their them then there these they this those through under until very want were what when where which while will with would your'.split(' '));
+const COMMON = new Set('all any new now off one out own per say see set two way yes and are but can did for get had has her him his how its may not our she the too use was who why you about above after again also been before being below between both cannot come could does doing done down each find from have having here into just know like made make many more most much must need only other over same should some such take tell than that their them then there these they this those through under until very want were what when where which while will with would your'.split(' '));
 
 /** The parts of a long page that hold the most of these words, in their original order. */
 export function excerpt(body: string, words: string[], max: number): string {
