@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import { Marked, type Tokens } from 'marked';
-import { blocks, msg, t } from './lib.ts';
+import { blocks, msg, t, toClipboard } from './lib.ts';
 import { headingId } from '../shared/text.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -106,7 +106,9 @@ export async function enhance(el: HTMLElement, dark: boolean) {
     b.className = 'copy';
     b.type = 'button';
     b.textContent = t('Copy');
-    b.onclick = () => navigator.clipboard.writeText(c.textContent ?? '').then(() => { b.textContent = t('Copied'); setTimeout(() => { b.textContent = t('Copy'); }, 1500); }, () => { b.textContent = t('Press Ctrl C'); });
+    b.onclick = async () => {
+      if (await toClipboard(c.textContent ?? '')) { b.textContent = t('Copied'); setTimeout(() => { b.textContent = t('Copy'); }, 1500); } else { getSelection()?.selectAllChildren(c); b.textContent = t('Press Ctrl C'); }
+    };
     box.append(b);
   }
   const jobs: Promise<unknown>[] = [];

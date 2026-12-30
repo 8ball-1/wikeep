@@ -8,7 +8,7 @@ import { PrintDialog } from './tools.tsx';
 import type { LiveDoc, LiveStatus } from './livedoc.ts';
 import { enhance, render } from './markdown.ts';
 import { link, movePage, newPage, trashPage } from './shell.tsx';
-import { Avatar, Check, Choice, Copy, Dialog, Emoji, Field, Form, Icon, IconButton, Menu, close, confirmThen, isDark, open, px, useDark } from './ui.tsx';
+import { Avatar, Check, Choice, Copy, Dialog, Emoji, Field, Form, Icon, IconButton, Menu, close, confirmThen, copy, isDark, open, px, useDark } from './ui.tsx';
 
 /** Finished page text: safe HTML, colored code, diagrams, and links that open without a full reload. */
 export function Prose({ body, links, filesFrom, pageLink, onMissing, onTask }: { body: string; onTask?: (index: number, on: boolean) => Promise<unknown>; links?: Record<string, string | null>; filesFrom?: string; pageLink?: (id: string) => string; onMissing?: (title: string) => void }) {
@@ -85,13 +85,13 @@ function Loaded({ page }: { page: Page }) {
             <IconButton i={History} label={t('History')} on={panel === 'history'} onClick={() => setPanel(panel === 'history' ? '' : 'history')} />
             {page.canEdit && <IconButton i={Share2} label={t('Share')} onClick={() => open(<Share page={page} />)} />}
             <Menu label={t('More')} icon={Ellipsis} items={[
-              { text: t('Copy link'), icon: Link2, run: () => { void navigator.clipboard?.writeText(`${state.me!.base}/p/${page.id}`).then(() => toast(t('Link copied'))); } },
+              { text: t('Copy link'), icon: Link2, run: () => { void copy(`${state.me!.base}/p/${page.id}`, t('Link copied')); } },
               { text: page.following ? t('Stop following') : t('Follow changes'), icon: page.following ? BellOff : Bell, run: async () => { await attempt(() => api(`/pages/${page.id}/follow`, { method: 'PUT', body: { on: !page.following } }), page.following ? t('You no longer follow this page') : t('You will get a notice when this page changes')); bump(`page:${page.id}`); } },
               { text: t('Print or save as PDF'), icon: Printer, run: () => open(<PrintDialog page={page} />) },
               { text: t('Show as slides'), icon: Presentation, run: () => go(`/present/${page.id}`) },
               page.files.length > 0 && { text: t('Files on this page'), icon: Paperclip, run: () => open(<Files page={page} />) },
               ...actions.map((a) => ({ text: a.label, run: () => a.run({ id: page.id, title: page.title, body: page.body }) })),
-              { text: t('Copy as Markdown'), icon: CopyIcon, run: () => { void navigator.clipboard?.writeText(`# ${page.title}\n\n${page.body}`).then(() => toast(t('Copied'))); } },
+              { text: t('Copy as Markdown'), icon: CopyIcon, run: () => { void copy(`# ${page.title}\n\n${page.body}`); } },
               page.canEdit && { text: t('Make a copy'), icon: FileText, run: () => void newPage(page.space.id, page.parent, { title: `${page.title} (copy)`, from: page.id }) },
               page.canEdit && { text: page.template ? t('Stop using as a template') : t('Use as a template'), icon: LayoutTemplate, run: async () => { await change({ template: !page.template }); toast(page.template ? t('No longer a template') : t('Saved as a template')); } },
               page.canEdit && { text: t('Who can open it'), icon: Lock, run: () => openLimits(page) },
@@ -440,7 +440,7 @@ function Share({ page }: { page: Page }) {
           <div class="pair"><Choice label={t('Works for')} name="days" options={[['7', t('7 days')], ['30', t('30 days')], ['', t('Until I turn it off')]]} value="30" /><Field label={t('Password (if you want one)')} name="password" type="text" autocomplete="off" minLength={4} /></div>
           <Check label={t('Include the pages inside this one')} name="subpages" />
         </Form>)}
-      {data && data.length > 0 && <><h3>{t('Links that work now')}</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>{[t('Made by {0} {1}', s.by, ago(s.at)), s.expires && t('ends {0}', ago(s.expires)), s.password && t('needs a password'), s.subpages && t('with pages inside')].filter(Boolean).join(', ')}</small></span><button type="button" onClick={() => void navigator.clipboard?.writeText(s.link).then(() => toast(t('Link copied')))}>{t('Copy')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), t('Link turned off')); setMade(''); reload(); }}>{t('Turn off')}</button></div>)}</div></>}</> : <p class="quiet">{t('Public links are switched off for this wiki.')}</p>}
+      {data && data.length > 0 && <><h3>{t('Links that work now')}</h3><div class="rows">{data.map((s) => <div class="row" key={s.id}><span class="grow"><small>{[t('Made by {0} {1}', s.by, ago(s.at)), s.expires && t('ends {0}', ago(s.expires)), s.password && t('needs a password'), s.subpages && t('with pages inside')].filter(Boolean).join(', ')}</small></span><button type="button" onClick={() => void copy(s.link, t('Link copied'))}>{t('Copy')}</button><button type="button" class="plain bad" onClick={async () => { await attempt(() => api(`/shares/${s.id}`, { method: 'DELETE' }), t('Link turned off')); setMade(''); reload(); }}>{t('Turn off')}</button></div>)}</div></>}</> : <p class="quiet">{t('Public links are switched off for this wiki.')}</p>}
     </Dialog>
   );
 }

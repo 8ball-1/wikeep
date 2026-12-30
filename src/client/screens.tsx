@@ -5,7 +5,7 @@ import { Prose, type Suggestion, SuggestionCard } from './page.tsx';
 import { askTemplate, link, newPage, newSpace } from './shell.tsx';
 import { AutomaticAccounts, Devices, LeftSpaces, MyData, RulesSettings } from './account.tsx';
 import { ChatSettings, ExtraSettings, Groups, SignInSettings, WikiSettings } from './admin.tsx';
-import { Avatar, Choice, Copy, Dialog, Emoji, Field, Form, Icon, Mark, Menu, close, confirmThen, open } from './ui.tsx';
+import { Avatar, Choice, Copy, Dialog, Emoji, Field, Form, Icon, Mark, Menu, close, confirmThen, copy, open } from './ui.tsx';
 
 export function SmallBar({ title }: { title: string }) {
   return <header class="bar only-small"><button type="button" class="icon-button" aria-label={t('Open menu')} onClick={() => set({ menu: true })}><Icon i={MenuIcon} /></button><strong>{title}</strong></header>;
@@ -197,7 +197,7 @@ function TwoStep({ me, alone }: { me: Me; alone?: boolean }) {
   };
   return (
     <section>{!alone && <h2>{t('Two-step sign-in')}</h2>}
-      {codes ? <><p><strong>{t('Save these recovery codes now.')}</strong>{' '}{t('Each one lets you in once if you lose your phone. They are not shown again.')}</p><pre class="codes">{codes.join('\n')}</pre><button type="button" onClick={() => void navigator.clipboard?.writeText(codes.join('\n')).then(() => toast(t('Copied')))}>{t('Copy codes')}</button> <button type="button" onClick={() => { setCodes(null); if (alone) void loadMe(); }}>{t('I saved them')}</button></>
+      {codes ? <><p><strong>{t('Save these recovery codes now.')}</strong>{' '}{t('Each one lets you in once if you lose your phone. They are not shown again.')}</p><pre class="codes">{codes.join('\n')}</pre><button type="button" onClick={() => void copy(codes.join('\n'))}>{t('Copy codes')}</button> <button type="button" onClick={() => { setCodes(null); if (alone) void loadMe(); }}>{t('I saved them')}</button></>
         : me.user.twoStep ? <><p>{t('On. You need a code from your phone to sign in with your password.')}</p><button type="button" onClick={() => open(<Dialog title={t('Turn off two-step sign-in?')}><Form action={t('Turn off')} cancel run={async (d) => { await api('/me/two-step', { method: 'DELETE', body: { password: d.password } }); close(); void loadMe(); }}>{me.user.hasPassword && <Field label={t('Current password')} name="password" type="password" required autocomplete="current-password" />}</Form></Dialog>)}>{t('Turn off')}</button></>
           : <>{!alone && <p>{t('Ask for a code from your phone as well as your password.')}</p>}<button type="button" class={alone ? 'primary' : ''} onClick={() => open(<Start />)}>{alone ? t('Set it up') : t('Turn on')}</button></>}
     </section>
