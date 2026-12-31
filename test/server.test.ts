@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import { Db } from '../src/server/db.ts';
 import { backup } from '../src/server/files.ts';
 import { merge } from '../src/server/pages.ts';
-import { freshness, headingId, pageLinks, uniqueHeadingId, setTask, smallestEdit } from '../src/shared/text.ts';
+import { freshness, headingId, pageLinks, snippet, uniqueHeadingId, setTask, smallestEdit } from '../src/shared/text.ts';
 import { Typist, type Who, until, wiki } from './helpers.ts';
 
 type Wiki = Awaited<ReturnType<typeof wiki>>;
@@ -570,6 +570,19 @@ describe('small parts', () => {
   });
   it('finds page links but not ones inside code', () => {
     assert.deepEqual(pageLinks('[a](/p/abc) [[Title#part|label]] [a](/p/abc)\n```\n[[no]]\n```\n`[[nor this]]` [[Yes]]'), [{ id: 'abc' }, { title: 'Title' }, { title: 'Yes' }]);
+  });
+  it('shows and marks words with signs inside them, but not emphasis signs', () => {
+    const marked = (body: string, word: string) => {
+      const hit = snippet(body, [word]);
+      return { text: hit.text, marks: hit.marks.map(([a, b]) => hit.text.slice(a, b)) };
+    };
+    const around = marked(`${'filler words here. '.repeat(10)}Set MAX_SIZE before you start. ${'more filler. '.repeat(10)}`, 'MAX_SIZE');
+    assert.ok(around.text.includes('Set MAX_SIZE before'), around.text);
+    assert.deepEqual(around.marks, ['MAX_SIZE']);
+    for (const word of ['a*b', 'a#b', 'a|b']) assert.deepEqual(marked(`the setting ${word} is on`, word).marks, [word], word);
+    const emphasis = marked('this is _emphasis_ and **bold**', 'emphasis');
+    assert.equal(emphasis.text, 'this is emphasis and bold');
+    assert.deepEqual(emphasis.marks, ['emphasis']);
   });
   it('ticks the right task, skipping ones inside code', () => {
     const md = '- [ ] a\n```\n- [ ] code\n```\n> 1. [x] b\n  - [ ] c';

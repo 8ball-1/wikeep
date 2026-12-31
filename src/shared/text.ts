@@ -66,7 +66,14 @@ export function setTask(md: string, n: number, on: boolean, text?: string): stri
 export interface Hit { text: string; marks: [number, number][] }
 /** A short piece of `body` around the first match, with the matching ranges. */
 export function snippet(body: string, words: string[], size = 170): Hit {
-  const flat = body.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#>*`_~|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // Markdown signs are dropped only where they mark up a word (_emphasis_, **bold**,
+  // a heading's #). Inside a word they are part of it: MAX_SIZE, a*b, a#b and a|b
+  // must stay as written, or the search word is never found in the flattened text.
+  const flat = body.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '').replace(/^[ \t]*>[ \t]?/gm, '')
+    .replace(/(?<![\p{L}\p{N}])[*_`~]+|[*_`~]+(?![\p{L}\p{N}])/gu, '')
+    .replace(/(?<![\p{L}\p{N}])[#>|]+(?![\p{L}\p{N}])/gu, ' ')
+    .replace(/\s+/g, ' ').trim();
   const low = flat.toLowerCase();
   const first = Math.min(...words.map((w) => { const i = low.indexOf(w.toLowerCase()); return i < 0 ? Infinity : i; }));
   let start = first === Infinity ? 0 : Math.max(0, first - 50);
