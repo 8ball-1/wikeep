@@ -177,14 +177,13 @@ try {
   await step('comments on selected words', async () => {
     await mia.getByRole('button', { name: 'Done' }).click();
     for (const action of ['Enter', 'Space', 'click']) {
-      await mia.locator('.prose p').first().dblclick();
+      await mia.locator('.selectable .prose').getByText('before', { exact: true }).dblclick();
       const comment = mia.locator('.bubble.one');
       await comment.waitFor();
-      const words = await mia.evaluate(() => getSelection().toString().trim());
       if (action === 'click') await comment.click();
       else await comment.press(action);
       await comment.waitFor({ state: 'hidden' });
-      assert.equal(await mia.locator('.say blockquote').textContent(), words);
+      assert.equal(await mia.locator('.say blockquote').textContent(), 'before');
       if (action !== 'click') await mia.getByRole('button', { name: 'Remove quote' }).click();
     }
     await mia.getByRole('textbox', { name: 'Comment' }).fill('Is this right, @Olga Moreau?');
