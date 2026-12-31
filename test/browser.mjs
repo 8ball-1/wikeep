@@ -135,7 +135,7 @@ try {
     await olga.locator('.stamp').waitFor();
     await shot(olga, 'stamped');
   });
-  await step('adds tags to a page', async () => {
+  await step('adds two tags to a page and keeps both after a reload', async () => {
     await olga.getByRole('button', { name: 'Add tag' }).click();
     await olga.getByLabel('New tag').fill('release');
     await olga.getByLabel('New tag').press('Enter');
@@ -145,6 +145,9 @@ try {
     await olga.getByLabel('New tag').press('Enter');
     await olga.locator('.tags .tag', { hasText: '#ops' }).waitFor();
     assert.equal(await olga.locator('.tags .tag', { hasText: '#release' }).count(), 1);
+    await olga.reload();
+    await olga.locator('.tags').waitFor();
+    assert.deepEqual((await olga.locator('.tags .tag').allTextContents()).sort(), ['#ops', '#release']);
   });
   await step('comments on selected words', async () => {
     await mia.getByRole('button', { name: 'Done' }).click();
