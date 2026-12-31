@@ -170,7 +170,7 @@ Ideas, bug reports and changes are welcome. Start with [CONTRIBUTING.md](CONTRIB
 MIT license. It includes other people's open-source work, credited in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
 <!-- CONTRIBUTORS:START -->
-<h2>Contributors <a href="https://github.com/uniqueopensource/wikeep/graphs/contributors"><img src=".github/contributors/count.svg" alt="10" height="20" align="top"/></a></h2>
+<h2>Contributors <a href="https://github.com/uniqueopensource/wikeep/graphs/contributors"><img src=".github/contributors/count.svg" alt="11" height="20" align="top"/></a></h2>
 <p>
   <a href="https://github.com/A2-37" title="A2-37"><img src=".github/contributors/a2-37.svg" width="40" height="40" alt="A2-37"/></a>
   <a href="https://github.com/KPhanindraReddy" title="KPhanindraReddy"><img src=".github/contributors/kphanindrareddy.svg" width="40" height="40" alt="KPhanindraReddy"/></a>
@@ -180,6 +180,7 @@ MIT license. It includes other people's open-source work, credited in [THIRD-PAR
   <a href="https://github.com/Phoenix0531-sudo" title="Phoenix0531-sudo"><img src=".github/contributors/phoenix0531-sudo.svg" width="40" height="40" alt="Phoenix0531-sudo"/></a>
   <a href="https://github.com/sar-kaar" title="sar-kaar"><img src=".github/contributors/sar-kaar.svg" width="40" height="40" alt="sar-kaar"/></a>
   <a href="https://github.com/SuNeK9" title="SuNeK9"><img src=".github/contributors/sunek9.svg" width="40" height="40" alt="SuNeK9"/></a>
+  <a href="https://github.com/TariQMah" title="TariQMah"><img src=".github/contributors/tariqmah.svg" width="40" height="40" alt="TariQMah"/></a>
   <a href="https://github.com/uniqueopensource" title="uniqueopensource"><img src=".github/contributors/uniqueopensource.svg" width="40" height="40" alt="uniqueopensource"/></a>
   <a href="https://github.com/vurhdn" title="vurhdn"><img src=".github/contributors/vurhdn.svg" width="40" height="40" alt="vurhdn"/></a>
 </p>
