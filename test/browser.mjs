@@ -450,6 +450,19 @@ try {
     ]);
     assert.deepEqual(aligned, ['1,234', '1.234,56', '100', '99,50', '1,234.56']);
   });
+  await step('asks about ambiguous thousands in charts and keeps separate values', async () => {
+    const labels = await olga.evaluate(async () => {
+      let draw;
+      (await import('/plugins/chart/client.js')).default({ block: (_name, plugin) => { draw = plugin.draw; } });
+      return ['12, 9', '12,9', '1, 200', '1 200', '1,200', '1,200,000'].map((value) => {
+        const el = document.createElement('div');
+        try { draw(el, `Sales: ${value}`); } catch (e) { return e.message; }
+        return el.querySelector('svg').getAttribute('aria-label');
+      });
+    });
+    assert.deepEqual(labels.slice(0, 4), ['Chart: Sales 12, 9', 'Chart: Sales 12, 9', 'Chart: Sales 1, 200', 'Chart: Sales 1200']);
+    for (const hint of labels.slice(4)) assert.match(hint, /"1200" for one number or "1, 200" for two/);
+  });
   await step('reads the numbers in a chart, also with words around them', async () => {
     const values = { '12 people': '12', '3 Employees': '3', '40 €': '40', '-$5': '-5', '1 200 km2': '1200', '3 e2e tests': '3', '1e3': '1000', '-5': '-5', '2.5': '2.5', '12, 9 people': '12, 9' };
     const wrong = ['none', '12 (3 new)', '5-7 people', '10:30', '1.2.3'];
