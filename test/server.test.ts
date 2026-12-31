@@ -163,9 +163,10 @@ describe('pages', () => {
     const b = await w.page(w.owner, { title: 'B' });
     w.db.tx(() => { for (let i = 0; i < 3000; i++) w.app.pages.create({ user: w.db.get<any>('SELECT * FROM users LIMIT 1'), via: 'web', scope: 'full' }, { space: w.team, parent: a, title: `Child ${i}` }); });
     const before = w.db.get<any>('SELECT max(updated_at) t, count(*) c FROM pages WHERE parent_id = ?', a);
-    const t = performance.now();
+    const rows = () => w.db.get<any>('SELECT total_changes() c')!.c as number;
+    const written = rows();
     assert.equal((await w.owner.post(`/pages/${a}/move`, { parent: b })).status, 200);
-    assert.ok(performance.now() - t < 500, 'moving 3,000 pages is quick');
+    assert.ok(rows() - written < 100, `moving 3,000 pages wrote ${rows() - written} rows`);
     assert.deepEqual(w.db.get<any>('SELECT max(updated_at) t, count(*) c FROM pages WHERE parent_id = ?', a), before);
     assert.equal((await w.owner.post(`/pages/${b}/move`, { parent: a })).status, 400, 'not inside itself');
     assert.equal((await w.owner.post(`/pages/${b}/move`, { parent: b })).status, 400);

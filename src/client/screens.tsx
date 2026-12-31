@@ -103,7 +103,7 @@ export function SpaceScreen({ id }: { id: string }) {
         {manage && allGroups && allGroups.length > (spaceGroups?.length ?? 0) && <label class="field"><span>{t('Add a group')}</span><select value="" onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; if (v) void groupRole(v, 'edit'); }}><option value="">{t('Choose a group')}</option>{allGroups.filter((g) => !spaceGroups?.some((x) => x.id === g.id)).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>}
       </section>
       <section><h2>{t('Bring pages in or take them out')}</h2>
-        {s.level >= 2 && <><p>{t('Import Word, HTML or Markdown files, or a zip of Markdown from another notes app. Folders become pages with pages inside, and links and pictures keep working.')}</p>
+        {s.level >= 2 && <><p>{t('Import the zip you get from Confluence (as HTML) or Notion (as Markdown), any zip of Markdown, or Word, HTML and Markdown files. Folders become pages with pages inside, and links and pictures keep working.')}</p>
           <input ref={file} type="file" multiple accept=".zip,.docx,.html,.htm,.md,.txt" hidden onChange={async (e) => {
             const list = [...(e.currentTarget.files ?? [])];
             e.currentTarget.value = '';
@@ -111,7 +111,8 @@ export function SpaceScreen({ id }: { id: string }) {
             if (!f) return;
             setBusy(t('Importing {0}…', f.name));
             const r = await attempt(async () => {
-              const { job } = await api<{ job: string }>(`/spaces/${id}/import?later`, { raw: list.length === 1 && /\.zip$/i.test(f.name) ? f : await (await import('./convert.ts')).toZip(list) });
+              const convert = await import('./convert.ts');
+              const { job } = await api<{ job: string }>(`/spaces/${id}/import?later`, { raw: list.length === 1 && /\.zip$/i.test(f.name) ? await convert.mendZip(f) : await convert.toZip(list) });
               return finished<{ pages: number; files: number }>(job, (part) => setBusy(t('Importing… {0}%', part)));
             });
             setBusy('');

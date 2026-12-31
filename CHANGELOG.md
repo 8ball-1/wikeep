@@ -1,6 +1,6 @@
 # Changes
 
-## Not released yet
+## 0.3.0
 
 **Your words are safe**
 - Fixed: a tab that lost its connection before anyone had typed could come back with the text of the page doubled
@@ -27,6 +27,15 @@
 - Hand the wiki over to a new owner, and pick up private spaces whose people have all left
 - Forget someone who left: their name and activity go, what they wrote stays
 - Everyone can download what the wiki knows about them
+
+**Getting things done**
+- **Tasks**: write `- [ ] Book the room @Sam 2027-01-31` on any page. Sam finds it in one list with all other tasks, gets a notice, and another one when the day has come.
+- **Please read this**: ask everyone, or some people, to confirm that they read a page, and see who has. People who join later are asked too.
+- **Suggest an edit** to a page you can only read
+- **Insights** for a space: what is read, what is forgotten, and what people searched for without finding it
+- A **list of pages** inside a page, by tag, by space, or the pages inside it. It is always up to date.
+- Put a link to YouTube, Vimeo, Loom, Figma, Google Docs, Miro or CodePen on a line of its own to show it in the page. The other site hears nothing until somebody clicks.
+- **Move in from Confluence and Notion**: choose the zip they give you. Pages keep their order, links, pictures and tables.
 
 **Running it**
 - A health page says what needs a look: the disk, copies, email, encryption, search

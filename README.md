@@ -28,6 +28,7 @@ Two things go wrong with team wikis. They are a chore to run, and their pages qu
 - **Live editing** with everyone's cursors. Words typed while offline are kept and sent when you are back.
 - **Markdown**, shown as finished text while you write. Tables, tasks, code, math and colored notes.
 - **Drawings, charts, boards and diagrams** inside a page. Drawings stay editable.
+- **Videos and designs** from YouTube, Vimeo, Loom, Figma, Google Docs, Miro and CodePen, and **lists of pages** that keep themselves up to date.
 - **Slides and PDF** from any page. A PDF can include every page inside it, with a list of contents.
 - Templates, tags, and drag and drop to move pages.
 
@@ -41,6 +42,9 @@ Two things go wrong with team wikis. They are a chore to run, and their pages qu
 ![A question answered from the wiki, with its source](docs/ask.png)
 
 **Working together**
+- **Tasks** with a person and a day, written on any page and gathered in one list.
+- **Please read this**: ask people to confirm that they read a page, and see who has.
+- **Suggest an edit** to a page you can only read.
 - **Comments** on selected words, replies, reactions and @mentions.
 - **Spaces** that are open, read-only or private. Private means private: admins cannot see inside either.
 - **Groups**, so you can give a whole team access at once.
@@ -51,9 +55,10 @@ Two things go wrong with team wikis. They are a chore to run, and their pages qu
 **Running a team**
 - **Single sign-on** with Google, Microsoft, GitHub, or anything that speaks OpenID Connect. LDAP and Active Directory too.
 - **Two-step sign-in** with an authenticator app.
+- **Insights**: what is read, what is forgotten, and what people searched for in vain.
 - **Needs care**: one list of overdue pages, broken links and edits waiting for an answer.
 - **Plugins**, your own CSS, daily backups, and a log of sign-ins and access changes.
-- **Your pages stay yours.** Import Word, HTML and Markdown. Export everything as Markdown, any time.
+- **Your pages stay yours.** Import from Confluence and Notion, and Word, HTML and Markdown files. Export everything as Markdown, any time.
 
 **In eight languages**: English, Deutsch, Español, Français, हिन्दी, 日本語, Português, 简体中文. Dark mode and a phone layout too.
 
