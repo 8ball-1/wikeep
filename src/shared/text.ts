@@ -116,7 +116,7 @@ export const headingId = (text: string) => withoutTags(text.toLowerCase()).norma
 
 /** The address of a heading on a page that may already use it: the second Step is step-1, and a later Step 1 cannot take that address again. */
 export function uniqueHeadingId(text: string, used: Set<string>): string {
-  const base = headingId(text);
+  const base = headingId(text) || 'section';
   let id = base;
   for (let n = 1; used.has(id); n++) id = base + '-' + n;
   used.add(id);
