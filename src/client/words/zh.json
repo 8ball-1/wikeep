@@ -953,5 +953,12 @@
  "Edit {0}": "编辑 {0}",
  "Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.": "留空则保留现有地址。地址不会显示，因为知道它的人都可以在那里发消息。",
  "New webhook address": "新的 Webhook 地址",
- "This connection is about a space that you do not manage. Ask someone who does.": "此连接属于一个不由你管理的空间。请联系管理它的人。"
+ "This connection is about a space that you do not manage. Ask someone who does.": "此连接属于一个不由你管理的空间。请联系管理它的人。",
+ "Everyone": "所有人",
+ "Everything": "全部",
+ "From": "从",
+ "Nothing matches this.": "没有匹配的内容。",
+ "Save as a CSV file": "保存为 CSV 文件",
+ "Show older entries": "显示更早的记录",
+ "Until": "到"
 }

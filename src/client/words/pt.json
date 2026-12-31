@@ -953,5 +953,12 @@
  "Edit {0}": "Editar {0}",
  "Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.": "Deixe vazio para manter o endereço atual. Ele não é mostrado, porque quem o conhece pode publicar lá.",
  "New webhook address": "Novo endereço do webhook",
- "This connection is about a space that you do not manage. Ask someone who does.": "Esta conexão é de um espaço que você não administra. Peça a quem administra."
+ "This connection is about a space that you do not manage. Ask someone who does.": "Esta conexão é de um espaço que você não administra. Peça a quem administra.",
+ "Everyone": "Todos",
+ "Everything": "Tudo",
+ "From": "De",
+ "Nothing matches this.": "Nada corresponde a isso.",
+ "Save as a CSV file": "Salvar como arquivo CSV",
+ "Show older entries": "Mostrar entradas mais antigas",
+ "Until": "Até"
 }

@@ -583,7 +583,35 @@ export function createApp(db: Db, opts: Options) {
   });
   on('DELETE', '/api/invites/:id', (c) => { access.admin(c.actor); db.run('DELETE FROM invites WHERE id = ?', c.p[0]!); return { ok: true }; });
   on('PATCH', '/api/team', async (c) => { access.admin(c.actor); db.setSetting('team', goodText((await json(c)).name, 'Team name', 60)); return { ok: true }; });
-  on('GET', '/api/activity', (c) => { access.admin(c.actor); return db.all('SELECT a.at, a.action, a.detail, a.ip, u.name who FROM activity a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 300'); });
+  /** The activity list, newest first. `who`, `action`, `from` and `to` limit it, and `before` goes on after the last entry someone has. */
+  const activity = (q: URLSearchParams, max: number, before = Number(q.get('before')) || 0) => {
+    const limits: [string, string | number][] = [];
+    if (before) limits.push(['a.id < ?', before]);
+    if (q.get('who')) limits.push(['a.user_id = ?', q.get('who')!]);
+    if (q.get('action')) limits.push(['a.action = ?', q.get('action')!]);
+    if (Number(q.get('from'))) limits.push(['a.at >= ?', Number(q.get('from'))]);
+    if (Number(q.get('to'))) limits.push(['a.at < ?', Number(q.get('to'))]);
+    const where = limits.length ? `WHERE ${limits.map(([sql]) => sql).join(' AND ')}` : '';
+    return db.all<{ id: number; at: number; action: string; detail: string; ip: string; who: string | null }>(`SELECT a.id, a.at, a.action, a.detail, a.ip, u.name who FROM activity a LEFT JOIN users u ON u.id = a.user_id ${where} ORDER BY a.id DESC LIMIT ?`, ...limits.map(([, value]) => value), max);
+  };
+  on('GET', '/api/activity', (c) => { access.admin(c.actor); return activity(c.url.searchParams, 300); });
+  on('GET', '/api/activity/csv', async (c) => {
+    access.admin(c.actor);
+    // A spreadsheet runs a cell that starts with one of these as a formula. A mark in front makes it text.
+    const cell = (v: string) => `"${(/^\s*[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+    c.res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="activity.csv"' });
+    c.res.write('\ufeffWhen,Who,What,Details,Address\r\n');
+    let before = 0;
+    for (;;) {
+      const rows = activity(c.url.searchParams, 1000, before);
+      if (!rows.length || c.res.destroyed) break;
+      before = rows.at(-1)!.id;
+      const more = c.res.write(rows.map((r) => `${[new Date(r.at).toISOString(), r.who ?? '', r.action, r.detail, r.ip].map(cell).join(',')}\r\n`).join(''));
+      // Others get a turn between two parts, and a slow reader is waited for.
+      await new Promise<void>((done) => { if (more) setImmediate(done); else { const on = () => { c.res.off('drain', on); c.res.off('close', on); done(); }; c.res.on('drain', on); c.res.on('close', on); } });
+    }
+    c.res.end();
+  });
 
   // groups
   on('GET', '/api/groups', (c) => {

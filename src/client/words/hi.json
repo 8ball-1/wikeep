@@ -953,5 +953,12 @@
  "Edit {0}": "{0} में बदलाव करें",
  "Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.": "मौजूदा पता रखने के लिए खाली छोड़ें। वह दिखाया नहीं जाता, क्योंकि जिसे वह पता हो, वह वहाँ लिख सकता है।",
  "New webhook address": "वेबहुक का नया पता",
- "This connection is about a space that you do not manage. Ask someone who does.": "यह कनेक्शन ऐसे स्पेस का है जिसे आप नहीं संभालते। उसे संभालने वाले से कहें।"
+ "This connection is about a space that you do not manage. Ask someone who does.": "यह कनेक्शन ऐसे स्पेस का है जिसे आप नहीं संभालते। उसे संभालने वाले से कहें।",
+ "Everyone": "सभी लोग",
+ "Everything": "सब कुछ",
+ "From": "कब से",
+ "Nothing matches this.": "इससे मेल खाता कुछ नहीं है।",
+ "Save as a CSV file": "CSV फ़ाइल के रूप में सहेजें",
+ "Show older entries": "पुरानी प्रविष्टियाँ दिखाएँ",
+ "Until": "कब तक"
 }

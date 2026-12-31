@@ -336,6 +336,28 @@ try {
     await olga.getByLabel('Add someone to Finance').selectOption({ label: 'Mia Tanaka' });
     await olga.locator('.chips .tag', { hasText: 'Mia Tanaka' }).waitFor();
   });
+  await step('finds things in the activity list, and saves them as a file', async () => {
+    await olga.goto(`${base}/settings/activity`);
+    const rows = olga.locator('.table tbody tr');
+    await rows.filter({ hasText: 'Created an invite' }).first().waitFor();
+    await olga.locator('select[name=action]').selectOption({ label: 'Joined' });
+    await olga.waitForFunction(() => [...document.querySelectorAll('.table tbody tr')].every((r) => r.cells[2].textContent === 'Joined'));
+    await olga.locator('select[name=who]').selectOption({ label: 'Mia Tanaka' });
+    await olga.waitForFunction(() => document.querySelectorAll('.table tbody tr').length === 1);
+    const today = await olga.evaluate(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); });
+    await olga.getByLabel('Until').fill(today);
+    await olga.getByLabel('From').fill(today);
+    await olga.waitForTimeout(300);
+    assert.equal(await rows.count(), 1, 'today counts');
+    await shot(olga, 'activity');
+    const [file] = await Promise.all([olga.waitForEvent('download'), olga.getByRole('link', { name: 'Save as a CSV file' }).click()]);
+    assert.equal(file.suggestedFilename(), 'activity.csv');
+    const saved = readFileSync(await file.path(), 'utf8');
+    assert.match(saved, /^\ufeffWhen,Who,What,Details,Address\r\n"[^"]+","Mia Tanaka","person\.joined",[^\n]+\r\n$/);
+    await olga.getByLabel('Until').fill('2020-01-01');
+    await olga.getByLabel('From').fill('');
+    await olga.getByText('Nothing matches this.').waitFor();
+  });
   await step('answers a question from the pages', async () => {
     await olga.goto(`${base}/ask`);
     await olga.getByLabel('Your question').fill('What do I do before a release?');

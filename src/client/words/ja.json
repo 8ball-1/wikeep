@@ -953,5 +953,12 @@
  "Edit {0}": "{0}を編集",
  "Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.": "空のままにすると、今のアドレスを使い続けます。知っている人は誰でも投稿できるため、アドレスは表示されません。",
  "New webhook address": "新しいWebhookアドレス",
- "This connection is about a space that you do not manage. Ask someone who does.": "この接続は、あなたが管理していないスペースのものです。管理している人に頼んでください。"
+ "This connection is about a space that you do not manage. Ask someone who does.": "この接続は、あなたが管理していないスペースのものです。管理している人に頼んでください。",
+ "Everyone": "全員",
+ "Everything": "すべて",
+ "From": "開始日",
+ "Nothing matches this.": "一致するものはありません。",
+ "Save as a CSV file": "CSVファイルとして保存",
+ "Show older entries": "古い記録を表示",
+ "Until": "終了日"
 }
