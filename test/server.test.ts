@@ -219,6 +219,20 @@ describe('pages', () => {
     await w.owner.patch(`/pages/${p}`, { tags: ['#Weekly', 'weekly', 'notes'] });
     assert.deepEqual((await w.owner.get('/search?tag=weekly')).data.map((r: any) => r.title), ['会議の議事録']);
   });
+  it('finds pages for questions in scripts that write vowels as marks', async () => {
+    await w.page(w.owner, { title: 'छुट्टी नीति', body: 'हर साल बीस दिन।' });
+    await w.page(w.owner, { title: 'ছুটির নিয়ম', body: 'বছরে কুড়ি দিন।' });
+    await w.page(w.owner, { title: 'วันลาพักร้อน', body: 'ปีละยี่สิบวัน' });
+    await w.page(w.owner, { title: '休暇のルール', body: '年に二十日です。' });
+    await w.page(w.owner, { title: 'Holiday rules', body: 'Twenty days a year.' });
+    const actor = { user: (await w.owner.get('/me')).data.user, via: 'web' as const, scope: 'full' as const };
+    const best = (question: string) => w.app.pages.related(actor, question, 6)[0]?.title;
+    assert.equal(best('छुट्टी कितने दिन की है?'), 'छुट्टी नीति');
+    assert.equal(best('ছুটির নিয়ম কী?'), 'ছুটির নিয়ম');
+    assert.equal(best('วันลาพักร้อนมีกี่วัน'), 'วันลาพักร้อน');
+    assert.equal(best('休暇は何日ですか'), '休暇のルール');
+    assert.equal(best('How many holidays do we get?'), 'Holiday rules');
+  });
   it('reports links that go nowhere, and shows who links here', async () => {
     const target = await w.page(w.owner, { title: 'Target' });
     const from = await w.page(w.owner, { title: 'From', body: `[t](/p/${target}) and [[Target]] and [[Nowhere Land]] and \`[[code]]\`` });
