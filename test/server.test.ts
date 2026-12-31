@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import { Db } from '../src/server/db.ts';
 import { backup } from '../src/server/files.ts';
 import { merge } from '../src/server/pages.ts';
-import { freshness, headingId, pageLinks, setTask, smallestEdit } from '../src/shared/text.ts';
+import { freshness, headingId, pageLinks, uniqueHeadingId, setTask, smallestEdit } from '../src/shared/text.ts';
 import { Typist, type Who, until, wiki } from './helpers.ts';
 
 type Wiki = Awaited<ReturnType<typeof wiki>>;
@@ -548,6 +548,8 @@ describe('small parts', () => {
       ['Time off (paid)', 'time-off-paid'], ['Größere Pausen & Urlaub', 'größere-pausen-urlaub'], ['❤️ Our <em>values</em>', 'our-values'], ['1️⃣ First step', '1-first-step'],
       ['किताब', 'किताब'], ['कल', 'कल'], ['काल', 'काल'], ['วันหยุดที่บริษัท', 'วันหยุดที่บริษัท'],
     ] as const) assert.equal(headingId(heading), id);
+    const used = new Set<string>();
+    assert.deepEqual(['Step', 'Step', 'Step 1'].map((h) => uniqueHeadingId(h, used)), ['step', 'step-1', 'step-1-1']);
     assert.equal(headingId('Größe'.normalize('NFD')), headingId('Größe'), 'typed as one letter or as two');
   });
   it('finds the smallest edit, never cutting an emoji in half', () => {

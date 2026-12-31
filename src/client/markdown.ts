@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import { Marked, type Tokens } from 'marked';
 import { blocks, msg, t, toClipboard } from './lib.ts';
-import { headingId } from '../shared/text.ts';
+import { headingId, uniqueHeadingId } from '../shared/text.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -11,7 +11,7 @@ export interface RenderOptions { links?: Record<string, string | null>; filesFro
 
 /** Turns page text into safe HTML. Everything passes through a sanitizer at the end, whatever the page says. */
 export function render(md: string, opts: RenderOptions = {}): string {
-  const used = new Map<string, number>();
+  const used = new Set<string>();
   const marked = new Marked({ gfm: true, breaks: true });
   marked.use({
     extensions: [
@@ -37,10 +37,10 @@ export function render(md: string, opts: RenderOptions = {}): string {
     ],
     renderer: {
       heading({ tokens, depth, text }: Tokens.Heading) {
-        const base = headingId(text) || 'section';
-        const n = used.get(base) ?? 0;
-        used.set(base, n + 1);
-        const id = n ? `${base}-${n}` : base;
+        const id = uniqueHeadingId(text || 'section', used);
+        
+        
+        
         const inner = this.parser.parseInline(tokens);
         return `<h${depth} id="s-${esc(id)}">${inner}<a class="anchor" href="#${esc(id)}" aria-label="${esc(t('Link to this heading'))}">#</a></h${depth}>`;
       },
