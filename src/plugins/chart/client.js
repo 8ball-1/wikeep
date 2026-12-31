@@ -18,7 +18,8 @@ function number(v) {
 function read(text) {
   const c = { type: 'bar', title: '', names: [], rows: [] };
   for (const line of text.split('\n')) {
-    const m = /^\s*(.+?)\s*:\s*(.*?)\s*$/.exec(line);
+    // A time can be the label. Keep the first colon for directives like "title: Lunch: a survey".
+    const m = /^\s*(\d{1,2}:\d{2}(?::\d{2})?|.+?)\s*:\s*(.*?)\s*$/.exec(line);
     if (!m) continue;
     const key = m[1].toLowerCase();
     if (key === 'type') c.type = m[2].toLowerCase();

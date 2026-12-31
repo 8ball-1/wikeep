@@ -411,6 +411,16 @@ try {
     await olga.locator('.plugin-block td', { hasText: '450' }).waitFor();
     if (shots) { await olga.setViewportSize({ width: 1380, height: 1900 }); await shot(olga, 'plugins'); await olga.setViewportSize({ width: 1380, height: 860 }); }
   });
+  await step('keeps times in chart labels and colons in the title', async () => {
+    const label = await olga.evaluate(async () => {
+      const el = document.createElement('div');
+      (await import('/plugins/chart/client.js')).default({ block: (_name, plugin) => {
+        plugin.draw(el, 'title: Lunch: a survey\n10:30: 5\nJan: 5\nFeb: 5, 7');
+      } });
+      return el.querySelector('svg').getAttribute('aria-label');
+    });
+    assert.equal(label, 'Lunch: a survey: 10:30 5; Jan 5; Feb 5, 7');
+  });
   await step('reads the numbers in a chart, also with words around them', async () => {
     const values = { '12 people': '12', '3 Employees': '3', '40 €': '40', '-$5': '-5', '1 200 km2': '1200', '3 e2e tests': '3', '1e3': '1000', '-5': '-5', '2.5': '2.5', '12, 9 people': '12, 9' };
     const wrong = ['none', '12 (3 new)', '5-7 people', '10:30', '1.2.3'];
