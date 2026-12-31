@@ -548,6 +548,8 @@ describe('small parts', () => {
       ['Time off (paid)', 'time-off-paid'], ['Größere Pausen & Urlaub', 'größere-pausen-urlaub'], ['❤️ Our <em>values</em>', 'our-values'], ['1️⃣ First step', '1-first-step'],
       ['किताब', 'किताब'], ['कल', 'कल'], ['काल', 'काल'], ['วันหยุดที่บริษัท', 'วันหยุดที่บริษัท'],
     ] as const) assert.equal(headingId(heading), id);
+    const used = new Set<string>();
+    assert.deepEqual(['Step', 'Step', 'Step 1'].map((h) => uniqueHeadingId(h, used)), ['step', 'step-1', 'step-1-1']);
     assert.equal(headingId('Größe'.normalize('NFD')), headingId('Größe'), 'typed as one letter or as two');
   });
   it('finds the smallest edit, never cutting an emoji in half', () => {
