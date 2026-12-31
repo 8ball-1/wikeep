@@ -176,8 +176,8 @@ MIT license. It includes other people's open-source work, credited in [THIRD-PAR
   <a href="https://github.com/KPhanindraReddy" title="KPhanindraReddy"><img src=".github/contributors/kphanindrareddy.svg" width="40" height="40" alt="KPhanindraReddy"/></a>
   <a href="https://github.com/TariQMah" title="TariQMah"><img src=".github/contributors/tariqmah.svg" width="40" height="40" alt="TariQMah"/></a>
   <a href="https://github.com/claude" title="claude"><img src=".github/contributors/claude.svg" width="40" height="40" alt="claude"/></a>
-  <a href="https://github.com/ame-ml-ai" title="ame-ml-ai"><img src=".github/contributors/ame-ml-ai.svg" width="40" height="40" alt="ame-ml-ai"/></a>
   <a href="https://github.com/durgeshmatam" title="durgeshmatam"><img src=".github/contributors/durgeshmatam.svg" width="40" height="40" alt="durgeshmatam"/></a>
+  <a href="https://github.com/ame-ml-ai" title="ame-ml-ai"><img src=".github/contributors/ame-ml-ai.svg" width="40" height="40" alt="ame-ml-ai"/></a>
   <a href="https://github.com/jamalstingray" title="jamalstingray"><img src=".github/contributors/jamalstingray.svg" width="40" height="40" alt="jamalstingray"/></a>
   <a href="https://github.com/Saksham576" title="Saksham576"><img src=".github/contributors/saksham576.svg" width="40" height="40" alt="Saksham576"/></a>
   <a href="https://github.com/adityasingh09686" title="adityasingh09686"><img src=".github/contributors/adityasingh09686.svg" width="40" height="40" alt="adityasingh09686"/></a>
