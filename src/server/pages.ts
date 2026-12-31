@@ -30,6 +30,8 @@ export class Pages {
   emit: (e: Event) => void = () => {};
   /** Told about things that other services may want to hear of. */
   happened: (event: 'created' | 'changed' | 'comment' | 'suggestion' | 'due', page: string, who: string, via: string, text?: string) => void = () => {};
+  /** Whether someone asked this person to read a page. */
+  asked: (actor: Actor, id: string) => unknown = () => null;
   readonly finder: Search;
   readonly versions: Versions;
   private live: Live;
@@ -120,6 +122,7 @@ export class Pages {
       editing: this.live.editors(id),
       openComments: this.db.get<{ c: number }>('SELECT count(*) c FROM comments WHERE page_id = ? AND thread_id IS NULL AND resolved = 0', id)!.c,
       openSuggestions: this.db.get<{ c: number }>("SELECT count(*) c FROM suggestions WHERE page_id = ? AND status = 'open'", id)!.c,
+      ask: this.asked(actor, id),
     };
   }
   /** Notes that someone opened a page. Kept in memory for a moment, so reading does not cost a write to the disk each time. */
@@ -205,7 +208,7 @@ export class Pages {
   }
 
   recent(actor: Actor, limit = 12) { return this.list(actor, 'p.trashed_at IS NULL', [], 'p.updated_at DESC', limit); }
-  private list(actor: Actor, where: string, args: any[], order: string, limit: number, from = 'pages p') {
+  list(actor: Actor, where: string, args: any[], order: string, limit: number, from = 'pages p') {
     const can = this.access.filter(actor.user);
     return this.db.all<any>(`SELECT p.id, p.title, p.icon, p.updated_at, p.updated_via, p.review_days, p.checked_at, p.created_at, p.trashed_at, s.name space_name, ${PERSON('p', 'updated_by')} who, ${PERSON('p', 'owner_id')} own
       FROM ${from} CROSS JOIN spaces s ON s.id = p.space_id WHERE ${where} AND ${unindexed(can.sql)} ORDER BY ${order} LIMIT ${limit}`, ...args, ...can.args)
@@ -722,7 +725,7 @@ export class Pages {
 }
 
 /** Stops SQLite from starting with the space, when the rest of the question already narrows things down far more. */
-const unindexed = (sql: string, p = 'p') => sql.replace(`${p}.space_id IN`, `+${p}.space_id IN`);
+export const unindexed = (sql: string, p = 'p') => sql.replace(`${p}.space_id IN`, `+${p}.space_id IN`);
 
 export function cleanTitle(v: unknown): string {
   return (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Untitled';

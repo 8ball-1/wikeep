@@ -1,4 +1,4 @@
-import { Bell, BookOpen, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
+import { Bell, BookOpen, ChartNoAxesColumn, ChevronRight, FileText, FolderInput, HeartPulse, House, LayoutTemplate, ListTodo, LogOut, Lock, Ellipsis, Plus, Network, Search, Settings, Sparkles, Trash2, X } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type Node, type Space, KEY, ago, api, attempt, count, go, keep, loadMe, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { LockMark } from './limits.tsx';
@@ -130,6 +130,7 @@ function SpaceTree({ s, current }: { s: Space; current: string }) {
           <Menu label={t('More for {0}', s.name)} icon={Ellipsis} items={[
             canEdit && { text: t('Add from a template'), icon: LayoutTemplate, run: () => askTemplate(s.id) },
             { text: t('Map of links'), icon: Network, run: () => go(`/map/${s.id}`) },
+            canEdit && { text: t('Insights'), icon: ChartNoAxesColumn, run: () => go(`/space/${s.id}/insights`) },
             { text: t('Space settings'), icon: Settings, run: () => go(`/space/${s.id}`) },
             canEdit && { text: t('Trash'), icon: Trash2, run: () => go(`/space/${s.id}/trash`) },
           ]} />
@@ -171,6 +172,7 @@ export function Sidebar() {
         <button type="button" class="side-search" onClick={openPalette}><Icon i={Search} size={16} /><span>{t('Search')}</span><kbd>{KEY} K</kbd></button>
         <a class={`side-link ${path === '/' ? 'current' : ''}`} {...link('/')}><Icon i={House} size={17} />{t('Home')}</a>
         <a class={`side-link ${path === '/care' ? 'current' : ''}`} {...link('/care')}><Icon i={HeartPulse} size={17} />{t('Needs care')}</a>
+        <a class={`side-link ${path === '/tasks' ? 'current' : ''}`} {...link('/tasks')}><Icon i={ListTodo} size={17} />{t('Tasks')}{me.tasksDue > 0 && <span class="badge">{me.tasksDue}</span>}</a>
         {me.canAsk && <a class={`side-link ${path.startsWith('/ask') ? 'current' : ''}`} {...link('/ask')}><Icon i={Sparkles} size={17} />{t('Ask')}</a>}
         <a class={`side-link ${path === '/notices' ? 'current' : ''}`} {...link('/notices')}><Icon i={Bell} size={17} />{t('Notices')}{me.unread > 0 && <span class="badge">{me.unread}</span>}</a>
         <div class="trees">
@@ -211,6 +213,8 @@ function Palette() {
     const wait = setTimeout(() => { api<Found[]>(tag ? `/search?tag=${encodeURIComponent(tag[1]!)}&q=${encodeURIComponent(tag[2]!)}` : `/search?q=${encodeURIComponent(q)}`).then((r) => { if (live) { setFound(r); setAt(0); setFailed(''); } }, (e) => live && setFailed(e.message)); }, 60);
     return () => { live = false; clearTimeout(wait); };
   }, [q]);
+  // Whoever looks after the wiki sees what people could not find, without their names. Only once the typing has stopped.
+  useEffect(() => { if (found?.length !== 0 || q.trim().length < 3) return; const wait = setTimeout(() => void api('/search/missed', { body: { q: q.trim() } }).catch(() => {}), 2000); return () => clearTimeout(wait); }, [found, q]);
   const space = state.me!.spaces.find((s) => s.level >= 2);
   const here = /^\/p\/([a-z0-9]+)/.exec(state.path)?.[1];
   const home = Object.entries(state.trees).find(([, l]) => l.some((n) => n.id === here))?.[0];
@@ -244,6 +248,7 @@ function Palette() {
 // ---------- notices ----------
 const SAY: Record<string, (who: string) => string> = {
   mention: (w) => t('{0} mentioned you', w), reply: (w) => t('{0} replied to you', w), comment: (w) => t('{0} commented', w), suggestion: (w) => t('{0} suggested an edit', w), changed: (w) => t('{0} changed a page you follow', w), due: () => t('Time to check this page is still correct'),
+  task: (w) => t('{0} gave you a task', w), taskdue: () => t('A task for you is due'), read: (w) => t('{0} asks you to read this', w),
 };
 export function Notices() {
   const unread = use((s) => s.me!.unread);

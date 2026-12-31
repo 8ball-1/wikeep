@@ -35,9 +35,29 @@ export function pageLinks(md: string): PageLink[] {
   return out;
 }
 
-/** Ticks or unticks the nth task on a page. Returns null if there is no such task any more. */
-export function setTask(md: string, n: number, on: boolean): string | null {
-  const task = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\](?=\s)/gm;
+const TASK = () => /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\](?=\s)/gm;
+export interface Task { at: number; text: string; done: boolean; due: string | null }
+/** The tasks on a page, in order. A day is written like 2027-01-31. */
+export function tasksIn(md: string): Task[] {
+  if (!md.includes('[')) return [];
+  let at = 0;
+  return [...withoutCode(md).matchAll(TASK())].map((m) => {
+    const from = m.index + m[0].length;
+    const end = md.indexOf('\n', from);
+    const line = md.slice(from, end < 0 ? undefined : end);
+    const day = /(?<![\d-])20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?![\d-])/.exec(line)?.[0] ?? null;
+    const text = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g, (_, a, b) => b ?? a).replace(/[*_~`]{1,3}(?=\S)|(?<=\S)[*_~`]{1,3}/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    return { at: at++, text, done: m[1] !== ' ', due: day && new Date(day).toISOString().startsWith(day) ? day : null };
+  });
+}
+/** Ticks or unticks the nth task on a page. Returns null if there is no such task any more.
+ *  `text` is what the task says, for lists that may be older than the page. */
+export function setTask(md: string, n: number, on: boolean, text?: string): string | null {
+  if (text !== undefined) {
+    const all = tasksIn(md);
+    if (all[n]?.text !== text) { const now = all.find((x) => x.text === text); if (!now) return null; n = now.at; }
+  }
+  const task = TASK();
   let i = 0;
   for (const m of withoutCode(md).matchAll(task)) if (i++ === n) { const at = m.index + m[0].length - 2; return md.slice(0, at) + (on ? 'x' : ' ') + md.slice(at + 1); }
   return null;

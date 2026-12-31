@@ -487,6 +487,37 @@ try {
     await mia.getByRole('button', { name: 'Sign in' }).click();
     await mia.getByRole('heading', { name: /Everything Northwind/ }).waitFor();
   });
+  await step('lists tasks, asks people to read a page, takes a suggestion, and lists pages', async () => {
+    const { user, spaces } = await (await olga.request.get(`${base}/api/me`)).json();
+    const space = spaces[0].id;
+    const top = (await send('/pages', { space, title: 'Moving house', body: `- [ ] Book the van @${user.name} 2020-01-02\n\n\`\`\`pages\nsort: title\n\`\`\`\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ` })).id;
+    await send('/pages', { space, parent: top, title: 'Packing list', body: 'Boxes' });
+    await olga.goto(`${base}/p/${top}`);
+    await olga.locator('.page-list a', { hasText: 'Packing list' }).waitFor();
+    await olga.getByRole('button', { name: 'Show from YouTube' }).waitFor();
+    assert.equal(await olga.locator('iframe').count(), 0, 'the other site hears nothing until asked');
+    await olga.getByRole('button', { name: 'More', exact: true }).click();
+    await olga.getByRole('menuitem', { name: 'Ask people to read this' }).click();
+    await shot(olga, 'ask-to-read');
+    await olga.getByRole('dialog').getByRole('button', { name: 'Ask', exact: true }).click();
+    await olga.getByText(/have confirmed that they read this/).waitFor();
+    await shot(olga, 'page-asked');
+    await olga.getByRole('button', { name: 'More', exact: true }).click();
+    await olga.getByRole('menuitem', { name: 'Suggest an edit' }).click();
+    await olga.getByRole('dialog').getByLabel('Text').fill('A better text');
+    await olga.getByRole('dialog').getByRole('button', { name: 'Send suggestion' }).click();
+    await olga.getByText('1 suggested edit waiting for review').waitFor();
+    await olga.goto(`${base}/tasks`);
+    const row = olga.locator('.row', { hasText: 'Book the van' });
+    await row.waitFor();
+    await shot(olga, 'tasks');
+    await row.getByRole('checkbox').click();
+    await row.waitFor({ state: 'detached' });
+    assert.match((await (await olga.request.get(`${base}/api/pages/${top}`)).json()).body, /^- \[x\] Book the van/);
+    await olga.goto(`${base}/space/${space}/insights`);
+    await olga.getByRole('heading', { name: 'Forgotten' }).waitFor();
+    await shot(olga, 'insights');
+  });
   await step('asks everyone for a second step, lists devices, and forgets someone who left', async () => {
     const totp = (key) => { const bits = [...key.replace(/\s/g, '')].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join(''); const n = Buffer.alloc(8); n.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000))); const h = createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(n).digest(); return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0'); };
     const setUp = async (page, button) => {

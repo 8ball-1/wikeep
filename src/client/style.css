@@ -371,3 +371,12 @@ fieldset { margin: 0 0 14px; padding: 0; border: 0; } legend { margin-bottom: 8p
 /* Tight letter spacing suits Latin headings but breaks Hindi, Japanese and Chinese. */
 :root:is(:lang(hi), :lang(ja), :lang(zh)) :is(*, input, button) { letter-spacing: 0 !important; } :root:lang(hi) :is(h1, h2, h3) { line-height: 1.35; }
 .rail { min-width: 0; } .rail section > div:has(> .link) { flex-wrap: wrap; gap: 8px 14px; }
+
+.switch { display: flex; gap: 8px; margin: 18px 0; } h1 + .facts { margin-top: 18px; } .switch .on { border-color: var(--stamp); background: var(--stamp); color: var(--page); } .switch .grow { flex: 1; }
+.tasks .row input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--link); } .tasks .done strong { color: var(--dim); text-decoration: line-through; } .tasks time { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; } .tasks .late { color: var(--bad); font-weight: 600; } .tasks .now { color: var(--soon); font-weight: 600; }
+.banner.ask .grow { flex: 1; } .banner.ask small { display: block; font-weight: 400; } .banner.quiet { background: var(--wash); color: var(--dim); font-weight: 500; } .read-ok { display: flex; align-items: center; gap: 7px; margin: 0 0 14px; color: var(--good); font-size: 14px; }
+.picks { max-height: 260px; margin: 0 0 14px; padding: 12px 14px 0; border: 1px solid var(--line); border-radius: 6px; overflow: auto; }
+textarea.mono { font: 14px/1.6 var(--mono); }
+.bars .grow i { display: block; height: 4px; margin-top: 5px; border-radius: 2px; background: var(--note); opacity: .55; }
+.page-list, .prose .page-list { margin: 0 0 18px; padding: 0; border-top: 1px solid var(--line); list-style: none; } .prose .page-list li { display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: 8px 2px; border-bottom: 1px solid var(--line); } .page-list time { flex: none; color: var(--dim); font-size: 13.5px; }
+.frame { margin: 0 0 18px; } .frame iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 8px; background: var(--wash); } .frame > button { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 6; border-radius: 8px; background: var(--wash); } .frame a { display: block; margin-top: 6px; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }

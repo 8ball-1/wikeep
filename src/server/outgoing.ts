@@ -38,6 +38,7 @@ export class Mail {
 const SAY: Record<string, (who: string, title: string) => string> = {
   mention: (w, t) => `${w} mentioned you on “${t}”`, reply: (w, t) => `${w} replied to you on “${t}”`, comment: (w, t) => `${w} commented on “${t}”`,
   suggestion: (w, t) => `${w} suggested an edit to “${t}”`, changed: (w, t) => `${w} changed “${t}”, which you follow`, due: (_w, t) => `It is time to check that “${t}” is still correct`,
+  task: (w, t) => `${w} gave you a task on “${t}”`, taskdue: (_w, t) => `A task for you on “${t}” is due`, read: (w, t) => `${w} asks you to read “${t}”`,
 };
 
 /** Emails people about notices they have not seen, a few minutes later and all in one message. */

@@ -17,6 +17,8 @@ export class Search {
   private last = 0;
   /** Pages people are typing on, and when each may be indexed again. Large pages take longer, so they wait longer. */
   private resting = new Map<number, number>();
+  /** Told about every page whose text was just read, for whoever needs something else from it. */
+  indexed: (page: string, body: string) => void = () => {};
   constructor(private db: Db, private access: Access) {}
 
   // ---------- the index ----------
@@ -40,6 +42,7 @@ export class Search {
         }
       }
     }
+    if (p) this.indexed(p.id, p.body);
     this.db.run('DELETE FROM to_index WHERE n = ?', n);
     if (this.resting.size > 5000) this.resting.clear();
     this.resting.set(n, Date.now() + Math.max(2000, (performance.now() - began) * 40));

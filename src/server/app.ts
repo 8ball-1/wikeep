@@ -19,6 +19,7 @@ import { Events } from './events.ts';
 import { Pages, Ready } from './pages.ts';
 import { Readers } from './readers.ts';
 import { Scim } from './scim.ts';
+import { Work } from './work.ts';
 import { Health } from './health.ts';
 import { Metrics } from './metrics.ts';
 import * as report from './report.ts';
@@ -53,13 +54,14 @@ const DAY = 86_400_000;
 const KEY_PACE = 1200;
 const MAX_IMPORT = 4 * 1024 * 1024 * 1024;
 const COOKIE = 'wikeep';
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com https://www.figma.com https://docs.google.com https://miro.com https://codepen.io; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export function createApp(db: Db, opts: Options) {
   const access = new Access(db);
   const people = new People(db);
   const live = new Live(db, access);
   const pages = new Pages(db, access, live);
+  const work = new Work(db, access, pages, people);
   const files = new Files(db, access);
   const readers = new Readers(pages, db, opts.reader);
   const mcp = new Mcp(db, access, pages, live, readers, opts.version);
@@ -107,6 +109,7 @@ export function createApp(db: Db, opts: Options) {
   };
   const timers = [
     every(3_600_000, 'Reminding people about checks', () => pages.remind()),
+    every(20_000, 'Telling people about tasks', () => work.tell()),
     every(20_000, 'Sending messages', () => Promise.all([hooks.flush(), mailNotices(db, pages, people, mail, home())])),
     every(1_800_000, 'The daily copy', () => copies.daily()),
     every(6 * 3_600_000, 'Tidying up', async () => {
@@ -232,8 +235,8 @@ export function createApp(db: Db, opts: Options) {
     return {
       team, version: opts.version, user: { ...a.user, disabled: undefined, ...mine(a.user.id), byPassword: a.way === 'password' || a.way === 'directory' }, base: baseUrl(c.req), maxUpload, ...look(), canAsk: !!db.json('ask', NO_ASK).model, canMail: mail.on,
       spaces: db.all<any>('SELECT id, name, icon, about, private, team_role FROM spaces ORDER BY position, name').filter((s) => levels.has(s.id)).map((s) => ({ id: s.id, name: s.name, icon: s.icon, about: s.about, private: !!s.private, teamRole: s.team_role, level: levels.get(s.id) })),
-      unread: db.get<{ c: number }>('SELECT count(*) c FROM notices WHERE user_id = ? AND read = 0', a.user.id)!.c,
-      ...(mustTwoStep(a) ? { mustTwoStep: true, spaces: [], unread: 0 } : {}),
+      unread: db.get<{ c: number }>('SELECT count(*) c FROM notices WHERE user_id = ? AND read = 0', a.user.id)!.c, tasksDue: work.due(a.user),
+      ...(mustTwoStep(a) ? { mustTwoStep: true, spaces: [], unread: 0, tasksDue: 0 } : {}),
       rules: { publicLinks: people.rules.publicLinks, canMakeSpaces: mayMakeSpaces(a), exports: people.rules.exports, trashDays: people.rules.trashDays },
     };
   });
@@ -764,7 +767,7 @@ export function createApp(db: Db, opts: Options) {
   on('PUT', '/api/pages/:id/body', async (c) => { const b = await json(c); if (typeof b.body !== 'string') throw new Fail(400, 'Send the page text as "body".'); pages.write(c.actor, c.p[0]!, () => b.body, typeof b.note === 'string' ? b.note.slice(0, 500) : ''); return { ok: true }; });
   on('POST', '/api/pages/:id/task', async (c) => {
     const b = await json(c);
-    pages.write(c.actor, c.p[0]!, (now) => { const next = setTask(now, Number(b.index), flag(b.on)); if (next === null) throw new Fail(409, 'The page has changed since you opened it. Try again.'); return next; });
+    pages.write(c.actor, c.p[0]!, (now) => { const next = setTask(now, Number(b.index), flag(b.on), typeof b.text === 'string' ? b.text : undefined); if (next === null) throw new Fail(409, 'The page has changed since you opened it. Try again.'); return next; });
     return { ok: true };
   });
   on('POST', '/api/pages/:id/move', async (c) => { const b = await json(c); pages.move(c.actor, c.p[0]!, { space: b.space, parent: b.parent ?? null, before: b.before ?? null }); return { ok: true }; });
@@ -949,7 +952,15 @@ export function createApp(db: Db, opts: Options) {
 
   // finding things
   on('GET', '/api/search', (c) => { const q = c.url.searchParams; return readers.search(c.actor, q.get('q') ?? '', { space: q.get('space') ?? undefined, tag: q.get('tag') ?? undefined, limit: Number(q.get('limit')) || 20 }); });
-  on('GET', '/api/home', (c) => pages.home(c.actor));
+  on('GET', '/api/home', (c) => ({ ...pages.home(c.actor), toRead: work.toRead(c.actor.user) }));
+  on('POST', '/api/search/missed', async (c) => { const q = String((await json(c)).q ?? ''); limit(`missed:${c.actor.user.id}`, 60); if (q.trim() && !(await readers.search(c.actor, q, { limit: 1 })).length) work.missed(q); return { ok: true }; });
+  on('GET', '/api/tasks', (c) => { const q = c.url.searchParams; return work.tasks(c.actor, { who: q.get('who') ?? '', done: q.get('done') === '1', space: q.get('space') ?? undefined }); });
+  on('GET', '/api/list', (c) => { const q = c.url.searchParams; return work.pagesFor(c.actor, { under: q.get('under') ?? undefined, space: q.get('space') ?? undefined, tag: q.get('tag') ?? undefined, sort: q.get('sort') ?? undefined, limit: Number(q.get('limit')) || undefined }); });
+  on('GET', '/api/spaces/:id/insights', (c) => work.insights(c.actor, c.p[0]!));
+  on('GET', '/api/pages/:id/ask', (c) => work.readers(c.actor, c.p[0]!));
+  on('PUT', '/api/pages/:id/ask', async (c) => { const b = await json(c); work.ask(c.actor, c.p[0]!, b.off === true ? null : b, c.ip); return { ok: true }; });
+  on('POST', '/api/pages/:id/confirm', (c) => { work.confirm(c.actor, c.p[0]!); return { ok: true }; });
+  on('POST', '/api/pages/:id/suggest', async (c) => { const b = await json(c); if (typeof b.body !== 'string') throw new Fail(400, 'Send the new text of the page.'); return { id: pages.suggest(c.actor, { page: c.p[0]!, body: b.body, note: text(b.note, 500) }) }; });
   on('GET', '/api/care', (c) => readers.care(c.actor));
   on('GET', '/api/templates', (c) => {
     const can = access.filter(c.actor.user);
@@ -1200,7 +1211,7 @@ export function createApp(db: Db, opts: Options) {
   });
 
   return {
-    server, setupCode, needsSetup: empty, pages, access, live, hooks,
+    server, setupCode, needsSetup: empty, pages, access, live, hooks, work,
     async close() {
       timers.forEach(clearInterval);
       clearTimeout(firstReminder);

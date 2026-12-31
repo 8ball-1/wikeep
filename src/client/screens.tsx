@@ -1,4 +1,4 @@
-import { AtSign, Crown, Download, Ellipsis, FileText, Import, KeyRound, Link2Off, LogOut, Menu as MenuIcon, Star, UserMinus, UserX, Users } from 'lucide';
+import { AtSign, ClipboardCheck, Crown, Download, Ellipsis, FileText, Import, KeyRound, Link2Off, LogOut, Menu as MenuIcon, Star, UserMinus, UserX, Users } from 'lucide';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { type Me, type Person, LANGUAGES, ago, api, attempt, bump, count, day, exact, go, keep, loadMe, loadPlugins, loadTree, pagePath, set, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { Prose, type Suggestion, SuggestionCard } from './page.tsx';
@@ -17,7 +17,7 @@ const PageRow = ({ p, note }: { p: Item; note?: any }) => <a class="row" {...lin
 export function Home() {
   const me = use((s) => s.me)!;
   const v = use((s) => s.version['home'] ?? 0);
-  const { data, error } = useLoad(() => api<{ recent: Item[]; visited: Item[]; starred: Item[] }>('/home'), [v]);
+  const { data, error } = useLoad(() => api<{ recent: Item[]; visited: Item[]; starred: Item[]; toRead: { id: string; title: string; icon: string; space: string; by: string }[] }>('/home'), [v]);
   const spaces = me.spaces.filter((s) => s.level >= 2);
   const first = spaces[0];
   return (
@@ -27,6 +27,7 @@ export function Home() {
       {first && <div class="start"><button type="button" class="primary" onClick={() => void newPage(first.id)}>{t('Write a page')}</button><button type="button" onClick={() => askTemplate(first.id)}>{t('Start from a template')}</button></div>}
       {error && <p class="error">{error.message}</p>}
       {!me.spaces.length && <p class="empty">{me.user.role === 'guest' ? t('You have not been added to a space yet. Ask the person who invited you.') : <>{t('There are no spaces yet.')}{' '}{me.rules.canMakeSpaces && <button type="button" class="link" onClick={newSpace}>{t('Create one')}</button>}</>}</p>}
+      {data && data.toRead.length > 0 && <section><h2>{t('Please read')}</h2><div class="rows">{data.toRead.map((p) => <a class="row" key={p.id} {...link(pagePath(p))}><Emoji icon={p.icon} fallback={<Icon i={ClipboardCheck} />} /><span class="grow"><strong>{p.title}</strong><small>{p.by ? t('{0} asks you to read this', p.by) : p.space}</small></span></a>)}</div></section>}
       {data && <div class="columns">
         <section><h2>{t('Changed lately')}</h2><div class="rows">{data.recent.map((p) => <PageRow key={p.id} p={p} />)}</div></section>
         <div>
@@ -270,7 +271,7 @@ function Folks({ me }: { me: Me }) {
 const DID = (): Record<string, string> => ({
   login: t('Signed in'), 'login.failed': t('Failed sign-in'), 'person.joined': t('Joined'), 'person.role': t('Changed a role'), 'person.removed': t('Removed a person'), 'person.returned': t('Let a person back in'), 'invite.created': t('Created an invite'),
   'key.created': t('Created a key'), 'key.removed': t('Removed a key'), 'space.created': t('Created a space'), 'space.private': t('Made a space private'), 'space.open': t('Opened a space to the team'), 'space.deleted': t('Deleted a space'), 'space.member': t('Changed who can open a space'), 'space.exported': t('Exported a space'), 'space.imported': t('Imported pages'),
-  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'page.limits': t('Changed who can open a page'), 'owner.changed': t('Changed the owner'), 'device.out': t('Signed out a device'), 'person.out': t('Signed someone out everywhere'), 'person.email': t('Changed an address'), 'person.erased': t('Forgot a person'), 'space.adopted': t('Took over a private space'), 'version.deleted': t('Deleted an old version'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
+  'share.created': t('Created a public link'), 'share.removed': t('Turned off a public link'), 'page.erased': t('Deleted a page forever'), 'page.limits': t('Changed who can open a page'), 'owner.changed': t('Changed the owner'), 'device.out': t('Signed out a device'), 'person.out': t('Signed someone out everywhere'), 'person.email': t('Changed an address'), 'person.erased': t('Forgot a person'), 'space.adopted': t('Took over a private space'), 'version.deleted': t('Deleted an old version'), 'page.asked': t('Asked people to read a page'), 'password.changed': t('Changed their password'), 'twostep.on': t('Turned on two-step sign-in'), 'twostep.off': t('Turned off two-step sign-in'), 'signin.linked': t('Connected another way to sign in'), 'settings.changed': t('Changed a setting'),
   'group.created': t('Created a group'), 'group.deleted': t('Deleted a group'), 'group.member': t('Changed who is in a group'), 'hook.created': t('Added a chat app'), 'hook.removed': t('Removed a chat app'), 'plugin.added': t('Added a plugin'), 'plugin.removed': t('Removed a plugin'), 'plugin.on': t('Switched on a plugin'), 'plugin.off': t('Switched off a plugin'), 'password.reset': t('Password reset on the server'),
 });
 function Activity() {

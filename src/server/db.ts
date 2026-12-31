@@ -232,6 +232,25 @@ export const MIGRATIONS = [
   CREATE INDEX revisions_loose ON revisions (page_id, saved_at) WHERE pack IS NULL;
   CREATE INDEX revisions_pack ON revisions (pack) WHERE pack IS NOT NULL;
   `,
+  `
+  -- Tasks that name a person or a day, read from the pages. told: 0 not yet, 1 about the task, 2 that it is due.
+  CREATE TABLE tasks (
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, at INTEGER NOT NULL, user_id TEXT NOT NULL,
+    text TEXT NOT NULL, done INTEGER NOT NULL, due TEXT, told INTEGER NOT NULL, made INTEGER NOT NULL, PRIMARY KEY (page_id, at, user_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX tasks_user ON tasks (user_id, done, due);
+  CREATE INDEX tasks_open ON tasks (done, due);
+  CREATE INDEX tasks_due ON tasks (due) WHERE done = 0 AND due IS NOT NULL;
+  CREATE INDEX tasks_new ON tasks (made) WHERE told = 0 AND done = 0 AND user_id <> '';
+  INSERT OR IGNORE INTO to_index SELECT n FROM texts WHERE instr(body, '[ ]') > 0;
+  -- Pages someone asked others to read, and who has said that they did.
+  CREATE TABLE asks (page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE, user_id TEXT, at INTEGER NOT NULL, who TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+  CREATE TABLE confirms (page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY (page_id, user_id)) WITHOUT ROWID;
+  CREATE INDEX confirms_user ON confirms (user_id);
+  -- Words that people searched for without finding anything.
+  CREATE TABLE misses (q TEXT PRIMARY KEY COLLATE NOCASE, n INTEGER NOT NULL, at INTEGER NOT NULL);
+  CREATE INDEX misses_at ON misses (at);
+  `,
 ];
 
 /** Which version of the data this program writes. */

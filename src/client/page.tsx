@@ -1,10 +1,11 @@
 import { diffLines, diffWordsWithSpace } from 'diff';
-import { Bell, BellOff, Bold, Check as Tick, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
+import { Bell, BellOff, Bold, Check as Tick, ClipboardCheck, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
 import { type Page, type Person, actions, ago, api, attempt, bump, count, day, exact, go, language, loadTree, pagePath, set, size, stampDay, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { closedLabel, openLimits } from './limits.tsx';
 import { PrintDialog } from './tools.tsx';
+import { AskBanner, askToRead, suggestEdit } from './work.tsx';
 import type { LiveDoc, LiveStatus } from './livedoc.ts';
 import { enhance, render } from './markdown.ts';
 import { link, movePage, newPage, trashPage } from './shell.tsx';
@@ -94,6 +95,8 @@ function Loaded({ page }: { page: Page }) {
               { text: t('Copy as Markdown'), icon: CopyIcon, run: () => { void navigator.clipboard?.writeText(`# ${page.title}\n\n${page.body}`).then(() => toast(t('Copied'))); } },
               page.canEdit && { text: t('Make a copy'), icon: FileText, run: () => void newPage(page.space.id, page.parent, { title: `${page.title} (copy)`, from: page.id }) },
               page.canEdit && { text: page.template ? t('Stop using as a template') : t('Use as a template'), icon: LayoutTemplate, run: async () => { await change({ template: !page.template }); toast(page.template ? t('No longer a template') : t('Saved as a template')); } },
+              { text: t('Suggest an edit'), icon: MessageSquarePlus, run: () => suggestEdit(page) },
+              page.canEdit && { text: t('Ask people to read this'), icon: ClipboardCheck, run: () => askToRead(page) },
               page.canEdit && { text: t('Who can open it'), icon: Lock, run: () => openLimits(page) },
               page.canEdit && { text: t('Move'), icon: FolderInput, run: () => movePage(page, page.space.id) },
               page.canEdit && { text: t('Move to trash'), icon: Trash2, bad: true, run: () => trashPage(page) },
@@ -106,6 +109,7 @@ function Loaded({ page }: { page: Page }) {
         <article class="paper">
           {page.trashedAt && <div class="banner">{t('This page is in the trash.')}{' '}<button type="button" onClick={async () => { await attempt(() => api(`/pages/${page.id}/restore`, { method: 'POST' }), t('Put back')); bump(`page:${page.id}`); void loadTree(page.space.id); }}>{t('Put it back')}</button></div>}
           {page.openSuggestions > 0 && !editing && <button type="button" class="banner suggest" onClick={() => setPanel(panel === 'suggestions' ? '' : 'suggestions')}><Icon i={Sparkles} size={17} />{count(page.openSuggestions, '{0} suggested edit waiting for review', '{0} suggested edits waiting for review')}</button>}
+          {!editing && <AskBanner page={page} />}
           <Title page={page} editing={editing} change={change} />
           <p class="byline">{page.updatedBy && <><a class="who-link" {...link(`/person/${page.updatedBy.id}`)}><Avatar who={page.updatedBy} size={20} />{page.updatedBy.name}</a><span title={exact(page.updatedAt)}>{t('changed this {0}', ago(page.updatedAt))}</span>{page.updatedVia === 'ai' && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('using AI')}</span>}</>}{page.seenBy > 1 && <span class="seen" title={t('Opened at least once by this many people')}>{count(page.seenBy, 'Seen by {0} person', 'Seen by {0} people')}</span>}{page.template && <span class="tag">{t('Template')}</span>}</p>
           <Tags page={page} change={change} />

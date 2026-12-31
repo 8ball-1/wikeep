@@ -40,7 +40,7 @@ export function erase(db: Db, them: User, by: User, ip: string) {
   if (!them.disabled) throw new Fail(400, 'Remove this person first.');
   db.tx(() => {
     db.run("UPDATE users SET email = ?, name = ?, password = 'none', color = '#77817e', role = 'guest', lang = '', totp = NULL, outside_id = NULL, outside_name = NULL, erased = 1 WHERE id = ?", `${them.id}@erased.invalid`, GONE, them.id);
-    for (const t of ['sessions', 'tokens', 'identities', 'recovery_codes', 'resets', 'notices', 'visits', 'stars', 'follows', 'reactions', 'space_members', 'group_members', 'page_people']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, them.id);
+    for (const t of ['sessions', 'tokens', 'identities', 'recovery_codes', 'resets', 'notices', 'visits', 'stars', 'follows', 'reactions', 'space_members', 'group_members', 'page_people', 'tasks', 'confirms']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, them.id);
     db.run('UPDATE notices SET actor_id = NULL WHERE actor_id = ?', them.id);
     db.run('UPDATE pages SET owner_id = NULL WHERE owner_id = ?', them.id);
     // The address they have now, and the ones they had before.

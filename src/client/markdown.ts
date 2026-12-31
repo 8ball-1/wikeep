@@ -86,9 +86,38 @@ export function render(md: string, opts: RenderOptions = {}): string {
   return holder.innerHTML;
 }
 
+/** Sites whose players and boards can be shown inside a page. The server allows the same ones and no others. */
+const PLAYERS: [name: string, address: RegExp, frame: (m: RegExpExecArray) => string][] = [
+  ['YouTube', /^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/, (m) => `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1`],
+  ['Vimeo', /^https:\/\/(?:www\.)?vimeo\.com\/(\d+)/, (m) => `https://player.vimeo.com/video/${m[1]}?autoplay=1&dnt=1`],
+  ['Loom', /^https:\/\/(?:www\.)?loom\.com\/share\/([0-9a-f]{32})/, (m) => `https://www.loom.com/embed/${m[1]}?autoplay=1`],
+  ['Figma', /^https:\/\/(?:www\.)?figma\.com\/(?:file|design|proto|board)\/[\w-]+/, (m) => `https://www.figma.com/embed?embed_host=wikeep&url=${encodeURIComponent(m.input)}`],
+  ['Google Docs', /^https:\/\/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([\w-]+)/, (m) => `https://docs.google.com/${m[1]}/d/${m[2]}/preview`],
+  ['Miro', /^https:\/\/miro\.com\/app\/board\/([\w=-]+)/, (m) => `https://miro.com/app/live-embed/${m[1]}/`],
+  ['CodePen', /^https:\/\/codepen\.io\/([\w-]+)\/pen\/(\w+)/, (m) => `https://codepen.io/${m[1]}/embed/${m[2]}?default-tab=result`],
+];
+/** A link alone on its line becomes a frame, but only once the reader asks for it. Until then the other site hears nothing. */
+function frames(el: HTMLElement) {
+  for (const p of el.querySelectorAll<HTMLElement>('p')) {
+    const a = p.childElementCount === 1 && p.firstElementChild instanceof HTMLAnchorElement ? p.firstElementChild : null;
+    if (!a || p.textContent!.trim() !== a.textContent || !/^https?:/.test(a.textContent)) continue;
+    const found = PLAYERS.map(([name, re, frame]) => { const m = re.exec(a.href); return m && { name, src: frame(m) }; }).find((x) => x);
+    if (!found) continue;
+    const box = document.createElement('div');
+    box.className = 'frame';
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.textContent = t('Show from {0}', found.name);
+    show.onclick = () => { const f = document.createElement('iframe'); f.src = found.src; f.title = found.name; f.allow = 'fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture'; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms allow-presentation'); show.replaceWith(f); };
+    p.replaceWith(box);
+    box.append(show, a);
+  }
+}
+
 let diagrams = 0;
 /** Colors code and draws math and diagrams, loading each tool only when a page needs it. */
 export async function enhance(el: HTMLElement, dark: boolean) {
+  frames(el);
   for (const c of el.querySelectorAll<HTMLElement>('.code code[data-lang]')) {
     const b = blocks.get(c.dataset.lang!);
     if (!b) continue;
