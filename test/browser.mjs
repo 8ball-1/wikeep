@@ -364,6 +364,44 @@ try {
     await olga.keyboard.press('Escape');
     await olga.getByRole('heading', { name: 'Spring launch' }).first().waitFor();
   });
+  await step('goes back a slide on a phone, and with the keyboard', async () => {
+    const state = await olga.context().storageState();
+    const phone = await person({ viewport: { width: 390, height: 844 }, storageState: state, hasTouch: true, isMobile: true });
+    const id = await make('Three slides', 'One\n\n---\n\n[Two](https://example.com)\n\n---\n\nThree');
+    const on = (page, n) => page.getByText(`${n} / 4`, { exact: true }).waitFor();
+    const back = phone.getByRole('button', { name: 'Previous slide' });
+    const next = phone.getByRole('button', { name: 'Next slide' });
+    await phone.goto(`${base}/present/${id}`);
+    await on(phone, 1);
+    assert.equal(await phone.locator('.present .controls').evaluate((el) => getComputedStyle(el).opacity), '1', 'visible without a mouse');
+    assert.ok(await back.isDisabled());
+    await back.tap({ force: true });
+    await phone.locator('.slide').tap();
+    await on(phone, 2);
+    await next.tap();
+    await on(phone, 3);
+    await shot(phone, 'slides-phone');
+    const [opened] = await Promise.all([phone.context().waitForEvent('page'), phone.getByRole('link', { name: 'Two' }).tap()]);
+    await opened.close();
+    await on(phone, 3);
+    await back.tap();
+    await on(phone, 2);
+    for (let n = 3; n <= 4; n++) { await next.tap(); await on(phone, n); }
+    assert.ok(await next.isDisabled());
+    await phone.context().close();
+
+    await olga.goto(`${base}/present/${id}`);
+    await on(olga, 1);
+    await olga.getByRole('button', { name: 'Next slide' }).click();
+    await olga.keyboard.press('Space');
+    await on(olga, 3);
+    await olga.getByRole('button', { name: 'Previous slide' }).focus();
+    await olga.keyboard.press('Enter');
+    await on(olga, 2);
+    await olga.getByRole('button', { name: 'Close' }).focus();
+    await olga.keyboard.press('Enter');
+    await olga.getByRole('heading', { name: 'Three slides' }).first().waitFor();
+  });
   await step('makes a PDF of a page and the pages inside it', async () => {
     const inside = await make('Room plan', 'Chairs in rows.\n\nBack to [the launch](/p/' + rich + ').');
     await send(`/pages/${inside}/move`, { space: await olga.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.spaces[0].id)), parent: rich });

@@ -1,9 +1,9 @@
-import { ArrowUp, FileText, Network, Printer } from 'lucide';
+import { ArrowUp, ChevronLeft, ChevronRight, FileText, Network, Printer } from 'lucide';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type Page, ApiError, ago, api, count, day, go, language, pagePath, state, t, tx, use, useLoad } from './lib.ts';
 import { Prose } from './page.tsx';
 import { link } from './shell.tsx';
-import { Avatar, Check, Dialog, Emoji, Form, Icon, close, px } from './ui.tsx';
+import { Avatar, Check, Dialog, Emoji, Form, Icon, IconButton, close, px } from './ui.tsx';
 
 // ---------- questions answered from the wiki ----------
 interface Turn { q: string; a: string; pages: { n: number; id: string; title: string; icon: string; space: string; due: boolean }[]; error?: string; done?: boolean }
@@ -249,6 +249,7 @@ export function Present({ id }: { id: string }) {
   const leave = () => { if (document.fullscreenElement) void document.exitFullscreen(); go(`/p/${id}`); };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (['Enter', ' '].includes(e.key) && (e.target as HTMLElement).closest('a, button')) return; // it presses that button
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); step(1); }
       if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); step(-1); }
       if (e.key === 'Home') setAt(0);
@@ -275,7 +276,12 @@ export function Present({ id }: { id: string }) {
   return (
     <main class={`present ${only ? 'only-title' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button')) step(1); }}>
       <div class="slide" ref={box} key={at}><Prose body={all[at] ?? ''} links={p.links} /></div>
-      <footer><span>{p.title}</span><span>{at + 1} / {all.length}</span><button type="button" class="plain" onClick={leave}>{t('Close')}</button></footer>
+      <footer><span>{p.title}</span><span aria-live="polite">{at + 1} / {all.length}</span>
+        <div class="controls" onMouseDown={(e) => e.preventDefault() /* keeps Space for the next slide after a click */}>
+          <IconButton i={ChevronLeft} label={t('Previous slide')} disabled={at === 0} onClick={() => step(-1)} />
+          <IconButton i={ChevronRight} label={t('Next slide')} disabled={at >= last.current} onClick={() => step(1)} />
+          <button type="button" class="plain" onClick={leave}>{t('Close')}</button>
+        </div></footer>
     </main>
   );
 }
