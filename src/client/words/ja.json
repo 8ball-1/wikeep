@@ -963,5 +963,8 @@
  "Nothing matches this.": "一致するものはありません。",
  "Save as a CSV file": "CSVファイルとして保存",
  "Show older entries": "古い記録を表示",
- "Until": "終了日"
+ "Until": "終了日",
+ "Move down": "下へ移動",
+ "Move up": "上へ移動",
+ "“{0}” is now number {1} of {2}.": "「{0}」は{2}件中{1}番目になりました。"
 }

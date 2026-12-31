@@ -963,5 +963,8 @@
  "Nothing matches this.": "इससे मेल खाता कुछ नहीं है।",
  "Save as a CSV file": "CSV फ़ाइल के रूप में सहेजें",
  "Show older entries": "पुरानी प्रविष्टियाँ दिखाएँ",
- "Until": "कब तक"
+ "Until": "कब तक",
+ "Move down": "नीचे ले जाएँ",
+ "Move up": "ऊपर ले जाएँ",
+ "“{0}” is now number {1} of {2}.": "“{0}” अब {2} में से {1} नंबर पर है।"
 }

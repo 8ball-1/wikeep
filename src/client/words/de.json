@@ -963,5 +963,8 @@
  "Nothing matches this.": "Dazu gibt es nichts.",
  "Save as a CSV file": "Als CSV-Datei speichern",
  "Show older entries": "Ältere Einträge zeigen",
- "Until": "Bis"
+ "Until": "Bis",
+ "Move down": "Nach unten",
+ "Move up": "Nach oben",
+ "“{0}” is now number {1} of {2}.": "„{0}“ ist jetzt Nummer {1} von {2}."
 }

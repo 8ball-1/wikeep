@@ -963,5 +963,8 @@
  "Nothing matches this.": "Rien ne correspond.",
  "Save as a CSV file": "Enregistrer en fichier CSV",
  "Show older entries": "Afficher les entrées plus anciennes",
- "Until": "Au"
+ "Until": "Au",
+ "Move down": "Descendre",
+ "Move up": "Monter",
+ "“{0}” is now number {1} of {2}.": "« {0} » est maintenant numéro {1} sur {2}."
 }

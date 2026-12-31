@@ -963,5 +963,8 @@
  "Nothing matches this.": "没有匹配的内容。",
  "Save as a CSV file": "保存为 CSV 文件",
  "Show older entries": "显示更早的记录",
- "Until": "到"
+ "Until": "到",
+ "Move down": "下移",
+ "Move up": "上移",
+ "“{0}” is now number {1} of {2}.": "“{0}”现在是第 {1} 个，共 {2} 个。"
 }
