@@ -113,3 +113,12 @@ function withoutTags(s: string) {
 export const headingId = (text: string) => withoutTags(text.toLowerCase()).normalize('NFC')
   // Marks such as the vowel signs of Hindi and Thai are part of the word. The invisible ones (FE00 to FE0F) only choose the look of an emoji.
   .replace(/[^\p{L}\p{N}\p{Mn}\p{Mc}\s-]|[\uFE00-\uFE0F]/gu, '').trim().replace(/\s+/g, '-');
+
+/** The address of a heading on a page that may already use it: the second Step is step-1, and a later Step 1 cannot take that address again. */
+export function uniqueHeadingId(text: string, used: Set<string>): string {
+  const base = headingId(text);
+  let id = base;
+  for (let n = 1; used.has(id); n++) id = base + '-' + n;
+  used.add(id);
+  return id;
+};
