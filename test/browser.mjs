@@ -55,12 +55,37 @@ try {
     assert.equal(await olga.locator('.prose table tbody tr').count(), 4);
     await shot(olga, 'page');
   });
-  await step('writes a page, and it saves by itself', async () => {
+  await step('formats selected text with the keyboard and the mouse', async () => {
     await olga.getByRole('button', { name: 'Add a page to Team' }).click({ force: true });
     await olga.getByLabel('Page title').fill('Release checklist');
     await olga.getByLabel('Page title').press('Enter');
-    await olga.locator('.cm-content').waitFor();
-    await olga.locator('.cm-content').click();
+    const editor = olga.locator('.cm-content');
+    await editor.click();
+    const tabMode = process.platform === 'darwin' ? 'Shift+Alt+m' : 'Control+m'; // Let Tab move focus instead of indenting in CodeMirror.
+    await olga.keyboard.press(tabMode);
+    const toolbar = olga.getByRole('toolbar', { name: 'Text style' });
+    const tools = [['Bold', '**word**'], ['Italic', '*word*'], ['Strikethrough', '~~word~~'], ['Code', '`word`'], ['Link', '[word](https://)']];
+    for (const action of ['Enter', 'Space', 'click']) {
+      for (const [i, [name, expected]] of tools.entries()) {
+        await olga.keyboard.insertText('word');
+        await olga.keyboard.press('ControlOrMeta+a');
+        const button = toolbar.getByRole('button', { name });
+        await button.waitFor();
+        if (action === 'click') await button.click();
+        else {
+          for (let n = 0; n <= i; n++) await olga.keyboard.press('Tab');
+          assert.ok(await button.evaluate((el) => el === document.activeElement), name);
+          await olga.keyboard.press(action);
+        }
+        await wait(async () => await editor.textContent() === expected, `${name} via ${action}`);
+        assert.equal(await olga.evaluate(() => getSelection().toString()), name === 'Link' ? 'https://' : 'word');
+        await olga.keyboard.press('ControlOrMeta+a');
+        await olga.keyboard.press('Backspace');
+      }
+    }
+    await olga.keyboard.press(tabMode);
+  });
+  await step('writes a page, and it saves by itself', async () => {
     await olga.keyboard.type('Read this **before** every release.\n\n');
     await olga.keyboard.type('/task');
     await olga.locator('.cm-tooltip-autocomplete').waitFor();
@@ -151,8 +176,17 @@ try {
   });
   await step('comments on selected words', async () => {
     await mia.getByRole('button', { name: 'Done' }).click();
-    await mia.locator('.prose p').first().dblclick();
-    await mia.locator('.bubble.one').click();
+    for (const action of ['Enter', 'Space', 'click']) {
+      await mia.locator('.prose p').first().dblclick();
+      const comment = mia.locator('.bubble.one');
+      await comment.waitFor();
+      const words = await mia.evaluate(() => getSelection().toString().trim());
+      if (action === 'click') await comment.click();
+      else await comment.press(action);
+      await comment.waitFor({ state: 'hidden' });
+      assert.equal(await mia.locator('.say blockquote').textContent(), words);
+      if (action !== 'click') await mia.getByRole('button', { name: 'Remove quote' }).click();
+    }
     await mia.getByRole('textbox', { name: 'Comment' }).fill('Is this right, @Olga Moreau?');
     await mia.getByRole('button', { name: 'Comment', exact: true }).click();
     await mia.locator('.thread').waitFor();
