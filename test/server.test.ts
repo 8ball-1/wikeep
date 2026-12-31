@@ -7,7 +7,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { Db } from '../src/server/db.ts';
 import { backup } from '../src/server/files.ts';
 import { merge } from '../src/server/pages.ts';
-import { freshness, pageLinks, setTask, smallestEdit } from '../src/shared/text.ts';
+import { freshness, headingId, pageLinks, setTask, smallestEdit } from '../src/shared/text.ts';
 import { Typist, type Who, until, wiki } from './helpers.ts';
 
 type Wiki = Awaited<ReturnType<typeof wiki>>;
@@ -465,6 +465,13 @@ describe('files, public links, import and export', () => {
 });
 
 describe('small parts', () => {
+  it('gives every heading an address of its own, in any script', () => {
+    for (const [heading, id] of [
+      ['Time off (paid)', 'time-off-paid'], ['Größere Pausen & Urlaub', 'größere-pausen-urlaub'], ['❤️ Our <em>values</em>', 'our-values'], ['1️⃣ First step', '1-first-step'],
+      ['किताब', 'किताब'], ['कल', 'कल'], ['काल', 'काल'], ['วันหยุดที่บริษัท', 'วันหยุดที่บริษัท'],
+    ] as const) assert.equal(headingId(heading), id);
+    assert.equal(headingId('Größe'.normalize('NFD')), headingId('Größe'), 'typed as one letter or as two');
+  });
   it('finds the smallest edit, never cutting an emoji in half', () => {
     let seed = 7;
     const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
