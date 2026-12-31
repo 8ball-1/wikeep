@@ -414,6 +414,16 @@ try {
     await olga.locator('.plugin-block td', { hasText: '450' }).waitFor();
     if (shots) { await olga.setViewportSize({ width: 1380, height: 1900 }); await shot(olga, 'plugins'); await olga.setViewportSize({ width: 1380, height: 860 }); }
   });
+  await step('keeps times in chart labels and colons in the title', async () => {
+    const label = await olga.evaluate(async () => {
+      const el = document.createElement('div');
+      (await import('/plugins/chart/client.js')).default({ block: (_name, plugin) => {
+        plugin.draw(el, 'title: Lunch: a survey\n10:30: 5\nJan: 5\nFeb: 5, 7');
+      } });
+      return el.querySelector('svg').getAttribute('aria-label');
+    });
+    assert.equal(label, 'Lunch: a survey: 10:30 5; Jan 5; Feb 5, 7');
+  });
   await step('sorts CSV prices using the number convention in each column', async () => {
     const prices = ['Item;Comma decimal;Dot decimal;Ambiguous column;Mixed column', 'Ambiguous;1,234;1,234;1,234;1,234',
       'Large;1.234,56;1,234.56;2,345;1.234,56', 'Whole;100;100;100;100', 'Fraction;99,50;99.50;99;99,50',
