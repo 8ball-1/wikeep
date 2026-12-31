@@ -618,7 +618,8 @@ try {
     await pick('Copy link');
     const field = http.getByRole('dialog', { name: 'Press Ctrl C to copy' }).getByRole('textbox', { name: 'Text to copy' });
     assert.equal(await field.inputValue(), `${base}/p/${id}`);
-    assert.equal(await field.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)), `${base}/p/${id}`);
+    // The box selects its text a moment after it appears.
+    await wait(async () => (await field.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd))) === `${base}/p/${id}`, 'the link to be selected');
     await shot(http, 'copy-by-hand');
     await http.context().close();
   });
