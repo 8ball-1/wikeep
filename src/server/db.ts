@@ -251,6 +251,10 @@ export const MIGRATIONS = [
   CREATE TABLE misses (q TEXT PRIMARY KEY COLLATE NOCASE, n INTEGER NOT NULL, at INTEGER NOT NULL);
   CREATE INDEX misses_at ON misses (at);
   `,
+  // Access keys can end by themselves. Keys without a date go on until someone removes them.
+  `
+  ALTER TABLE tokens ADD COLUMN expires_at INTEGER;
+  `,
 ];
 
 /** Which version of the data this program writes. */

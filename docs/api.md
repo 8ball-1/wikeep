@@ -8,6 +8,8 @@ Make a key in **Settings → AI and keys**. A key has your access, and never mor
 | Suggest | Also propose edits, through the [AI connection](../README.md#connecting-ai) |
 | Write | Also change pages directly |
 
+A key can stop working by itself after 30 days, 90 days or a year. You choose that when you make it, and **Your keys** shows the date. After it, the answer is `401`, and `error` says that the key has ended.
+
 Send it with every request:
 
 ```
