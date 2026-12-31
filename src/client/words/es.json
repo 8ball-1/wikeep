@@ -948,5 +948,10 @@
  "{0} thing needs a look": "{0} cosa necesita atención",
  "{0} things need a look": "{0} cosas necesitan atención",
  "{0} time": "{0} vez",
- "{0} times": "{0} veces"
+ "{0} times": "{0} veces",
+ "Changed a chat app": "Cambió una app de chat",
+ "Edit {0}": "Editar {0}",
+ "Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.": "Déjalo vacío para conservar la dirección actual. No se muestra, porque quien la conoce puede publicar ahí.",
+ "New webhook address": "Nueva dirección del webhook",
+ "This connection is about a space that you do not manage. Ask someone who does.": "Esta conexión es de un espacio que no gestionas. Pídeselo a quien lo gestione."
 }

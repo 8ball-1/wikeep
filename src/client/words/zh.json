@@ -948,5 +948,10 @@
  "{0} thing needs a look": "有 {0} 项需要查看",
  "{0} things need a look": "有 {0} 项需要查看",
  "{0} time": "{0} 次",
- "{0} times": "{0} 次"
+ "{0} times": "{0} 次",
+ "Changed a chat app": "更改了聊天应用",
+ "Edit {0}": "编辑 {0}",
+ "Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.": "留空则保留现有地址。地址不会显示，因为知道它的人都可以在那里发消息。",
+ "New webhook address": "新的 Webhook 地址",
+ "This connection is about a space that you do not manage. Ask someone who does.": "此连接属于一个不由你管理的空间。请联系管理它的人。"
 }

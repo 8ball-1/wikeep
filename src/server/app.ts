@@ -819,22 +819,52 @@ export function createApp(db: Db, opts: Options) {
 
   // chat apps and webhooks
   on('GET', '/api/hooks', (c) => { access.admin(c.actor); return db.all<any>('SELECT h.id, h.kind, h.name, h.events, h.last_at at, h.last_result result, h.space_id space, s.name space_name, s.private FROM hooks h LEFT JOIN spaces s ON s.id = h.space_id ORDER BY h.created_at').map((h) => ({ ...h, space_name: h.private && !access.space(c.actor.user, h.space) ? 'A private space' : h.space_name, events: h.events.split(',') })); });
+  const hookUrl = (given: unknown): string => {
+    let url: URL;
+    try { url = new URL(String(given)); } catch { throw new Fail(400, 'That address does not look right.'); }
+    if (!/^https?:$/.test(url.protocol)) throw new Fail(400, 'That address does not look right.');
+    return url.href;
+  };
+  const hookEvents = (given: unknown): string => {
+    const events = HOOK_EVENTS.filter((e) => Array.isArray(given) && given.includes(e));
+    if (!events.length) throw new Fail(400, 'Choose at least one thing to send.');
+    return events.join(',');
+  };
   on('POST', '/api/hooks', async (c) => {
     access.admin(c.actor);
     noteAddress(c);
     const b = await json(c);
     if (!['slack', 'mattermost', 'discord', 'teams', 'webhook'].includes(b.kind)) throw new Fail(400, 'Choose where to send messages.');
-    let url: URL;
-    try { url = new URL(String(b.url)); } catch { throw new Fail(400, 'That address does not look right.'); }
-    if (!/^https?:$/.test(url.protocol)) throw new Fail(400, 'That address does not look right.');
-    const events = (Array.isArray(b.events) ? b.events : []).filter((e: any) => HOOK_EVENTS.includes(e));
-    if (!events.length) throw new Fail(400, 'Choose at least one thing to send.');
+    const url = hookUrl(b.url);
+    const events = hookEvents(b.events);
     if (b.space) access.needSpace(c.actor, b.space, 3);
     const key = b.kind === 'webhook' ? secret('whsec_') : '';
     const id = newId();
-    db.run('INSERT INTO hooks (id, kind, name, url, secret, space_id, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, b.kind, goodText(b.name, 'Name', 60), url.href, key, b.space || null, events.join(','), Date.now());
+    db.run('INSERT INTO hooks (id, kind, name, url, secret, space_id, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, b.kind, goodText(b.name, 'Name', 60), url, key, b.space || null, events, Date.now());
     log(db, c.actor, 'hook.created', `${b.name} (${b.kind})`, c.ip);
     return { id, secret: key };
+  });
+  on('PATCH', '/api/hooks/:id', async (c) => {
+    access.admin(c.actor);
+    const b = await json(c);
+    const h = db.get<any>('SELECT id, kind, name, url, space_id, events FROM hooks WHERE id = ?', c.p[0]!);
+    if (!h) throw notFound('That');
+    // Otherwise an admin could send the news of a private space to an address of their own.
+    if (h.space_id && access.space(c.actor.user, h.space_id) < 3) throw new Fail(403, 'This connection is about a space that you do not manage. Ask someone who does.');
+    const next = {
+      name: b.name === undefined ? h.name : goodText(b.name, 'Name', 60),
+      events: b.events === undefined ? h.events : hookEvents(b.events),
+      space: b.space === undefined ? h.space_id : b.space || null,
+      url: b.url ? hookUrl(b.url) : h.url,
+    };
+    if (next.space && next.space !== h.space_id) access.needSpace(c.actor, next.space, 3);
+    const changed = [next.name !== h.name && 'name', next.events !== h.events && 'events', next.space !== h.space_id && 'space', next.url !== h.url && 'address'].filter(Boolean);
+    if (!changed.length) return { ok: true };
+    db.run('UPDATE hooks SET name = ?, events = ?, space_id = ?, url = ? WHERE id = ?', next.name, next.events, next.space, next.url, h.id);
+    // What the old address answered says nothing about the new one.
+    if (next.url !== h.url) db.run("UPDATE hooks SET last_at = NULL, last_result = '' WHERE id = ?", h.id);
+    log(db, c.actor, 'hook.changed', `${next.name} (${h.kind}): ${changed.join(', ')}`, c.ip);
+    return { ok: true };
   });
   on('POST', '/api/hooks/:id/test', async (c) => {
     access.admin(c.actor);

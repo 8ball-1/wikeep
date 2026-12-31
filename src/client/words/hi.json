@@ -948,5 +948,10 @@
  "{0} thing needs a look": "{0} बात पर ध्यान देना है",
  "{0} things need a look": "{0} बातों पर ध्यान देना है",
  "{0} time": "{0} बार",
- "{0} times": "{0} बार"
+ "{0} times": "{0} बार",
+ "Changed a chat app": "चैट ऐप बदला",
+ "Edit {0}": "{0} में बदलाव करें",
+ "Leave empty to keep the address it has. It is not shown, because anyone who knows it can post there.": "मौजूदा पता रखने के लिए खाली छोड़ें। वह दिखाया नहीं जाता, क्योंकि जिसे वह पता हो, वह वहाँ लिख सकता है।",
+ "New webhook address": "वेबहुक का नया पता",
+ "This connection is about a space that you do not manage. Ask someone who does.": "यह कनेक्शन ऐसे स्पेस का है जिसे आप नहीं संभालते। उसे संभालने वाले से कहें।"
 }
