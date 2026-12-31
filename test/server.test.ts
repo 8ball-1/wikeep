@@ -579,7 +579,7 @@ describe('small parts', () => {
     const around = marked(`${'filler words here. '.repeat(10)}Set MAX_SIZE before you start. ${'more filler. '.repeat(10)}`, 'MAX_SIZE');
     assert.ok(around.text.includes('Set MAX_SIZE before'), around.text);
     assert.deepEqual(around.marks, ['MAX_SIZE']);
-    for (const word of ['a*b', 'a#b', 'a|b']) assert.deepEqual(marked(`the setting ${word} is on`, word).marks, [word], word);
+    for (const word of ['a*b', 'a#b', 'a|b', 'user__name', 'कि_ताब']) assert.deepEqual(marked(`the setting ${word} is on`, word).marks, [word], word);
     const emphasis = marked('this is _emphasis_ and **bold**', 'emphasis');
     assert.equal(emphasis.text, 'this is emphasis and bold');
     assert.deepEqual(emphasis.marks, ['emphasis']);

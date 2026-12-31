@@ -71,7 +71,8 @@ export function snippet(body: string, words: string[], size = 170): Hit {
   // must stay as written, or the search word is never found in the flattened text.
   const flat = body.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, '').replace(/^[ \t]*>[ \t]?/gm, '')
-    .replace(/(?<![\p{L}\p{N}])[*_`~]+|[*_`~]+(?![\p{L}\p{N}])/gu, '')
+    .replace(/(?<![\p{L}\p{M}\p{N}_])_+|(?<!_)_+(?![\p{L}\p{M}\p{N}_])/gu, '')
+    .replace(/(?<![\p{L}\p{M}\p{N}])[*`~]+|[*`~]+(?![\p{L}\p{M}\p{N}])/gu, '')
     .replace(/(?<![\p{L}\p{N}])[#>|]+(?![\p{L}\p{N}])/gu, ' ')
     .replace(/\s+/g, ' ').trim();
   const low = flat.toLowerCase();
