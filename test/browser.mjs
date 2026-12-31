@@ -679,7 +679,16 @@ try {
     await mia.getByRole('button', { name: 'Add a reaction' }).first().click();
     await mia.getByRole('button', { name: '🎉' }).click();
     await mia.locator('.reactions button.mine', { hasText: '🎉 1' }).waitFor();
+    await mia.getByRole('button', { name: 'Add a reaction' }).first().click();
+    await mia.getByRole('button', { name: 'Another emoji' }).click();
+    await mia.getByRole('textbox', { name: 'Another emoji' }).fill('🚀');
+    await mia.getByRole('textbox', { name: 'Another emoji' }).press('Enter');
+    await mia.locator('.reactions button.mine', { hasText: '🚀 1' }).waitFor();
     await shot(mia, 'reaction');
+    await olga.goto(`${base}${url}`);
+    await olga.getByRole('button', { name: /Comments/ }).first().click();
+    await olga.locator('.reactions button', { hasText: '🚀 1' }).click();
+    await olga.locator('.reactions button.mine', { hasText: '🚀 2' }).waitFor();
     await mia.goto(`${base}/`);
     const who = await olga.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.user.id));
     await olga.goto(`${base}/person/${who}`);

@@ -1,5 +1,5 @@
 import { diffLines, diffWordsWithSpace } from 'diff';
-import { Bell, BellOff, Bold, Check as Tick, ClipboardCheck, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
+import { Bell, BellOff, Bold, Check as Tick, ClipboardCheck, Code, Copy as CopyIcon, Ellipsis, FileText, FolderInput, History, Italic, LayoutTemplate, Link2, Lock, Menu as MenuIcon, MessageSquare, MessageSquarePlus, Paperclip, Pencil, Plus, Presentation, Printer, Share2, Smile, Sparkles, Star, Strikethrough, Trash2, X } from 'lucide';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
 import { type Page, type Person, actions, ago, api, attempt, bump, count, day, exact, go, language, loadTree, pagePath, set, size, stampDay, state, t, toast, tx, use, useLoad } from './lib.ts';
@@ -316,12 +316,51 @@ function One({ c, page }: { c: Comment; page: Page }) {
 }
 const FACES = ['👍', '❤️', '🎉', '😄', '👀', '🙏'];
 function Reactions({ c }: { c: Comment }) {
-  const [pick, setPick] = useState(false);
-  const set = (emoji: string, on: boolean) => { setPick(false); void attempt(() => api(`/comments/${c.id}/react`, { method: 'PUT', body: { emoji, on } })); };
+  const [pick, setPick] = useState<'quick' | 'other' | null>(null);
+  const [emoji, setEmoji] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const refocus = useRef(false);
+  const shut = (restore = false) => {
+    refocus.current = restore;
+    setPick(null);
+    setEmoji('');
+  };
+  useEffect(() => {
+    if (!pick) {
+      if (refocus.current) { refocus.current = false; addRef.current?.focus(); }
+      return;
+    }
+    if (pick === 'other') inputRef.current?.focus();
+    const away = (e: Event) => { if (!box.current?.contains(e.target as globalThis.Node)) shut(); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [pick]);
+  const set = async (next: string, on: boolean, keepOnError = false) => {
+    if (!keepOnError) shut();
+    const ok = await attempt(() => api(`/comments/${c.id}/react`, { method: 'PUT', body: { emoji: next, on } }));
+    if (keepOnError && ok !== undefined) shut(true);
+  };
+  const key = (e: KeyboardEvent) => {
+    if (pick && e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); shut(true); }
+  };
   return (
-    <div class="reactions">
-      {c.reactions.map((r) => <button type="button" key={r.emoji} class={r.mine ? 'mine' : ''} aria-pressed={r.mine} title={r.names} onClick={() => set(r.emoji, !r.mine)}>{r.emoji} {r.count}</button>)}
-      {pick ? FACES.map((f) => <button type="button" key={`p${f}`} aria-label={f} onClick={() => set(f, true)}>{f}</button>) : <button type="button" class="add" aria-label={t('Add a reaction')} title={t('Add a reaction')} onClick={() => setPick(true)}><Icon i={Smile} size={14} /></button>}
+    <div class="reactions" ref={box} onKeyDown={key}>
+      {c.reactions.map((r) => <button type="button" key={r.emoji} class={r.mine ? 'mine' : ''} aria-pressed={r.mine} title={r.names} onClick={() => void set(r.emoji, !r.mine)}>{r.emoji} {r.count}</button>)}
+      {pick === 'quick' ? (
+        <>
+          {FACES.map((f) => <button type="button" key={`p${f}`} aria-label={f} onClick={() => void set(f, true)}>{f}</button>)}
+          <button type="button" class="add" aria-label={t('Another emoji')} title={t('Another emoji')} onClick={() => setPick('other')}><Icon i={Plus} size={14} /></button>
+        </>
+      ) : pick === 'other' ? (
+        <form class="emoji-form" onSubmit={(e) => { e.preventDefault(); const v = emoji.trim(); if (v) void set(v, true, true); }}>
+          <input ref={inputRef} class="emoji-in" value={emoji} maxLength={24} placeholder="🙂" aria-label={t('Another emoji')} title={t('Paste or type an emoji')} onInput={(e) => setEmoji(e.currentTarget.value)} />
+          <button type="submit" class="add" disabled={!emoji.trim()} aria-label={t('Add')} title={t('Add')}><Icon i={Tick} size={14} /></button>
+        </form>
+      ) : (
+        <button ref={addRef} type="button" class="add" aria-label={t('Add a reaction')} title={t('Add a reaction')} onClick={() => setPick('quick')}><Icon i={Smile} size={14} /></button>
+      )}
     </div>
   );
 }
