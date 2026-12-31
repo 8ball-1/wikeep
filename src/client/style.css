@@ -306,7 +306,7 @@ th.right, td.right { text-align: right; } th.center, td.center { text-align: cen
 /* comments, history, changes */
 .say { position: relative; margin-bottom: 18px; } .say textarea { margin-bottom: 8px; }
 .panel blockquote { display: flex; justify-content: space-between; gap: 6px; margin: 0 0 9px; padding: 5px 9px; border-left: 2px solid var(--ink); background: var(--wash); font: italic 15px/1.45 var(--serif); cursor: pointer; }
-.mentions { position: absolute; z-index: 5; left: 0; right: 0; margin-top: -6px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); box-shadow: 0 8px 28px var(--shade); } .mentions button { display: flex; width: 100%; padding: 6px 8px; border: 0; font-weight: 400; }
+.mentions { position: absolute; z-index: 5; left: 0; right: 0; margin-top: -6px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); box-shadow: 0 8px 28px var(--shade); } .mentions button { display: flex; width: 100%; padding: 6px 8px; border: 0; font-weight: 400; } .mentions [aria-selected=true] { background: var(--wash); }
 .thread { padding: 14px 0; border-top: 1px solid var(--line); } .thread.resolved { opacity: .65; } .thread-foot { display: flex; flex-wrap: wrap; gap: 14px; padding-left: 34px; } .thread-foot .say { flex: 1 0 100%; margin: 6px 0 0; }
 .comment { display: flex; gap: 10px; margin-bottom: 9px; } .comment .prose { font-size: 15px; line-height: 1.5; } .comment .prose p { margin-bottom: .5em; } .comment .menu { margin-left: auto; } .comment .icon-button { padding: 2px; }
 .who { display: flex; align-items: center; gap: 8px; } .who time { color: var(--dim); font-size: 13.5px; }
