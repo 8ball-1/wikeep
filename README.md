@@ -5,7 +5,7 @@
 **A team wiki that runs as one small program.** Write together live, search in any language, and let AI suggest edits that you approve.
 
 ```
-npx https://github.com/uniqueopensource/wikeep/releases/latest/download/wikeep.tgz
+npx @uniqueoss/wikeep
 ```
 
 That is the whole setup. There is no database to install, no search server and no cache. Everything lives in one folder you can copy.
@@ -71,7 +71,7 @@ You need [Node.js](https://nodejs.org) 22.16 or newer.
 To keep it installed:
 
 ```
-npm install -g https://github.com/uniqueopensource/wikeep/releases/latest/download/wikeep.tgz
+npm install -g @uniqueoss/wikeep
 wikeep                          # http://localhost:4600, data in ~/.wikeep
 wikeep --port 8080 --data ./wiki
 wikeep --help

@@ -34,7 +34,7 @@ docker compose logs wikeep          # shows the setup link
 ## With systemd
 
 ```
-sudo npm install -g https://github.com/uniqueopensource/wikeep/releases/latest/download/wikeep.tgz
+sudo npm install -g @uniqueoss/wikeep
 sudo useradd --system --home-dir /var/lib/wikeep --create-home wikeep
 ```
 
