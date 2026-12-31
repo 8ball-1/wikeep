@@ -497,6 +497,9 @@ describe('files, public links, import and export', () => {
     const space = (await w.owner.post('/spaces', { name: 'Tags' })).data.id;
     const notes: Record<string, [string, string[]]> = {
       'One line': ['tags: [finance, "#payroll"]', ['finance', 'payroll']],
+      'Spaces in brackets': ['tags: [project alpha, beta]', ['beta', 'project alpha']],
+      'Quotes in brackets': ['tags: [\'project alpha\', "#beta", gamma]', ['beta', 'gamma', 'project alpha']],
+      'No brackets': ['tags: one two', ['one', 'two']],
       'List': ['tags:\n  - finance\n  - payroll', ['finance', 'payroll']],
       'Quotes and hashes': ['tags:\n- "#finance"\n- \'payroll\'  \nicon: 💶', ['finance', 'payroll']],
       'Between other lists': ['aliases:\n  - money\ntags:\n  - finance\nauthors:\n  - mia', ['finance']],
