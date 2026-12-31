@@ -26,6 +26,16 @@ const person = (json: string | null) => (json ? JSON.parse(json) as { id: string
 const NODE = 'id, parent_id, position, title, icon, review_days, checked_at, created_at, is_template, closed, guard';
 const node = (p: any, now: number): TreeNode => ({ id: p.id, parent: p.parent_id, at: p.position, title: p.title, icon: p.icon, fresh: freshness(p, now).state, template: !!p.is_template, closed: p.closed });
 
+/** Fills {{date}} and {{name}} in a template, leaving code as it is. The date is in the person's language and time zone. */
+function fillTemplate(body: string, name: string, locale?: string, timeZone?: string): string {
+  let date: string;
+  try { date = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone }).format(new Date()); }
+  catch { date = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date()); }
+  const fill = (text: string) => text.replace(/\{\{\s*(date|name)\s*\}\}/g, (_m, what: string) => (what === 'date' ? date : name));
+  return body.split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*$|^~~~[^\n]*\n[\s\S]*?^~~~[ \t]*$|``[\s\S]*?``|`[^`\n]*`)/m)
+    .map((part, i) => (i % 2 ? part : fill(part))).join('');
+}
+
 export class Pages {
   emit: (e: Event) => void = () => {};
   /** Told about things that other services may want to hear of. */
@@ -245,12 +255,12 @@ export class Pages {
 
   // ---------- writing ----------
 
-  create(actor: Actor, input: { space: string; parent?: string | null; title?: unknown; body?: string; icon?: string; from?: string; template?: boolean; files?: (page: string, body: string) => string }): string {
+  create(actor: Actor, input: { space: string; parent?: string | null; title?: unknown; body?: string; icon?: string; from?: string; fromTemplate?: boolean; locale?: string; timeZone?: string; template?: boolean; files?: (page: string, body: string) => string }): string {
     // Someone who may edit one page in a space they can otherwise only read may also add pages inside it.
     const above = input.parent ? this.access.page(actor, input.parent, 2) : null;
     if (above) { if (above.space_id !== input.space) throw new Fail(400, 'The parent page is in a different space.'); } else this.access.needSpace(actor, input.space, 2);
     let { body = '', icon = '' } = input;
-    if (input.from) { const t = this.access.page(actor, input.from); body = this.live.text(t.id); icon ||= t.icon; }
+    if (input.from) { const t = this.access.page(actor, input.from); body = this.live.text(t.id); icon ||= t.icon; if (input.fromTemplate && t.is_template) body = fillTemplate(body, actor.user.name, input.locale, input.timeZone); }
     if (body.length > MAX_BODY) throw new Fail(413, 'That page is too long. Split it into smaller pages.');
     const title = cleanTitle(input.title ?? '');
     const id = newId();
