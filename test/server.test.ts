@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -385,6 +385,43 @@ describe('files, public links, import and export', () => {
     const r = await w.nobody.raw(`/api/shared/${id}`, { method: 'POST', body: '{"password":"open sesame"}', headers: { 'content-type': 'application/json' } });
     assert.equal((await w.as({ cookie: r.headers.get('set-cookie')!.split(';')[0]! }).get(`/shared/${id}`)).data.page.body, 'classified');
     assert.equal((await w.as({ cookie: `wk_share_${id}=guess` }).get(`/shared/${id}`)).status, 401);
+  });
+  it('gives a copied page its own pictures and files', async () => {
+    const reader = await w.invite('Rita Reader');
+    const secret = (await w.owner.post('/spaces', { name: 'Secret', private: true })).data.id;
+    const first = await w.page(w.owner, { space: secret, title: 'Plan' });
+    const hidden = await w.page(w.owner, { space: secret, title: 'Hidden' });
+    const [pic, doc, , other] = await Promise.all([[first, 'cat.png', 'PNG'], [first, 'plan.txt', 'text'], [first, 'spare.txt', 'x'], [hidden, 'own.png', 'OWN']].map(async ([p, n, b]) => (await upload(p!, n!, b!)).json()));
+    await w.owner.put(`/pages/${first}/body`, { body: `![cat](${pic.url}) [plan](${doc.url}) ![again](${pic.url}) ![other](${other.url}) https://elsewhere.example${pic.url} /files/0000000000000000/gone.png` });
+    assert.equal((await reader.raw(pic.url)).status, 404, 'Rita cannot open the first page');
+
+    const copy = await w.page(w.owner, { title: 'Plan (copy)', from: first });
+    const { body, files } = (await w.owner.get(`/pages/${copy}`)).data;
+    const [cat, plan, again, own, away, gone] = body.match(/\/files\/\w+\/[\w.]+/g);
+    assert.deepEqual(files.map((f: any) => [f.name, f.size]).sort(), [['cat.png', 3], ['own.png', 3], ['plan.txt', 4]], 'only the files it uses, once each');
+    assert.ok(cat === again && cat !== pic.url && plan !== doc.url && own !== other.url);
+    assert.deepEqual([away, gone], [pic.url, '/files/0000000000000000/gone.png']);
+    const onDisk = (url: string) => statSync(join(w.dir, 'files', url.split('/')[2]!));
+    assert.equal(onDisk(cat).ino, onDisk(pic.url).ino, 'stored once');
+    assert.equal(await (await reader.raw(cat)).text(), 'PNG', 'everyone who can open the copy sees its pictures');
+    const share = (await w.owner.post(`/pages/${copy}/shares`, {})).data.link.split('/').pop();
+    assert.equal(await (await w.nobody.raw(`/s/${share}${cat}`)).text(), 'PNG');
+
+    assert.equal((await w.owner.del(`/pages/${first}`)).status, 200);
+    assert.equal((await w.owner.del(`/pages/${first}/forever`)).status, 200);
+    assert.equal((await w.owner.raw(pic.url)).status, 404);
+    assert.equal(await (await w.owner.raw(cat)).text(), 'PNG', 'the copy keeps its picture');
+  });
+  it('does not open a file through a copy to someone who could not open it', async () => {
+    const rob = await w.invite('Rob Reader');
+    const secret = (await w.owner.post('/spaces', { name: 'Closed', private: true })).data.id;
+    const f = await (await upload(await w.page(w.owner, { space: secret }), 'pay.txt', 'salaries')).json();
+    const open = await w.page(w.owner, { title: 'Open', body: `[pay](${f.url})` });
+    const copy = await w.page(rob, { title: 'Copy', from: open });
+    const page = (await rob.get(`/pages/${copy}`)).data;
+    assert.equal(page.body, `[pay](${f.url})`);
+    assert.deepEqual(page.files, []);
+    assert.equal((await rob.raw(f.url)).status, 404);
   });
   it('brings in a folder of notes with its links and pictures', async () => {
     const space = (await w.owner.post('/spaces', { name: 'Imported' })).data.id;

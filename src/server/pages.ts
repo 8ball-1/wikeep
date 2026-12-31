@@ -245,7 +245,7 @@ export class Pages {
 
   // ---------- writing ----------
 
-  create(actor: Actor, input: { space: string; parent?: string | null; title?: unknown; body?: string; icon?: string; from?: string; template?: boolean }): string {
+  create(actor: Actor, input: { space: string; parent?: string | null; title?: unknown; body?: string; icon?: string; from?: string; template?: boolean; files?: (page: string, body: string) => string }): string {
     // Someone who may edit one page in a space they can otherwise only read may also add pages inside it.
     const above = input.parent ? this.access.page(actor, input.parent, 2) : null;
     if (above) { if (above.space_id !== input.space) throw new Fail(400, 'The parent page is in a different space.'); } else this.access.needSpace(actor, input.space, 2);
@@ -260,6 +260,7 @@ export class Pages {
       const last = this.db.get<{ m: number | null }>('SELECT max(position) m FROM pages WHERE space_id = ? AND parent_id IS ? AND trashed_at IS NULL', input.space, above?.id ?? null)!.m ?? 0;
       const { lastInsertRowid: n } = this.db.run(`INSERT INTO pages (id, space_id, parent_id, position, title, icon, is_template, created_by, updated_by, updated_via, created_at, updated_at, guard, lock) VALUES (${marks(14)})`,
         id, input.space, above?.id ?? null, last + 1024, title, icon.slice(0, 16), input.template ? 1 : 0, actor.user.id, actor.user.id, actor.via, now, now, above?.guard ?? null, above?.lock ?? null);
+      if (input.from && input.files) body = input.files(id, body);
       this.db.run('INSERT INTO texts (n, body) VALUES (?, ?)', n, body);
       this.db.run('INSERT INTO revisions (page_id, title, body, user_id, via, started_at, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, title, body, actor.user.id, actor.via, now, now);
       if (actor.via !== 'import') this.finder.now(id);
