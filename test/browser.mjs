@@ -414,6 +414,32 @@ try {
     await olga.locator('.plugin-block td', { hasText: '450' }).waitFor();
     if (shots) { await olga.setViewportSize({ width: 1380, height: 1900 }); await shot(olga, 'plugins'); await olga.setViewportSize({ width: 1380, height: 860 }); }
   });
+  await step('sorts CSV prices using the number convention in each column', async () => {
+    const prices = ['Item;Comma decimal;Dot decimal;Ambiguous column;Mixed column', 'Ambiguous;1,234;1,234;1,234;1,234',
+      'Large;1.234,56;1,234.56;2,345;1.234,56', 'Whole;100;100;100;100', 'Fraction;99,50;99.50;99;99,50',
+      'Text;quote 10;quote 10;quote 10;quote 10', 'Credit;-5;-5;-5;1,234.56', 'Blank;;;;', 'Text again;quote 2;quote 2;quote 2;quote 2'];
+    const { sorted, aligned } = await olga.evaluate(async (text) => {
+      const el = document.createElement('div');
+      (await import('/plugins/csv/client.js')).default({ block: (_name, plugin) => plugin.draw(el, text) });
+      const items = () => [...el.querySelectorAll('tbody tr td:first-child')].map((td) => td.textContent);
+      const aligned = [...el.querySelectorAll('tbody td:last-child.right')].map((td) => td.textContent);
+      const sorted = [...el.querySelectorAll('th button')].slice(1).map((button) => {
+        button.click();
+        const ascending = items();
+        button.click();
+        return [ascending, items()];
+      });
+      return { sorted, aligned };
+    }, prices.join('\n'));
+    const comma = ['Blank', 'Credit', 'Ambiguous', 'Fraction', 'Whole', 'Large', 'Text again', 'Text'];
+    const dot = ['Blank', 'Credit', 'Fraction', 'Whole', 'Ambiguous', 'Large', 'Text again', 'Text'];
+    assert.deepEqual(sorted.slice(0, 3), [comma, dot, dot].map((order) => [order, [...order].reverse()]));
+    assert.deepEqual(sorted[3], [
+      ['Blank', 'Fraction', 'Whole', 'Ambiguous', 'Large', 'Credit', 'Text again', 'Text'],
+      ['Text', 'Text again', 'Large', 'Credit', 'Ambiguous', 'Whole', 'Fraction', 'Blank'],
+    ]);
+    assert.deepEqual(aligned, ['1,234', '1.234,56', '100', '99,50', '1,234.56']);
+  });
   await step('reads the numbers in a chart, also with words around them', async () => {
     const values = { '12 people': '12', '3 Employees': '3', '40 €': '40', '-$5': '-5', '1 200 km2': '1200', '3 e2e tests': '3', '1e3': '1000', '-5': '-5', '2.5': '2.5', '12, 9 people': '12, 9' };
     const wrong = ['none', '12 (3 new)', '5-7 people', '10:30', '1.2.3'];
