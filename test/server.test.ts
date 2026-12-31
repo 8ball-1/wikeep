@@ -428,7 +428,7 @@ describe('files, public links, import and export', () => {
     assert.equal((await w.as({ cookie: `wk_share_${id}=guess` }).get(`/shared/${id}`)).status, 401);
   });
   it('fills in the date and name when a page starts from a template', async () => {
-    const body = 'Date: {{date}}\nBy: {{name}}\nIn code: `{{date}}` and {{ something }}\n```\n{{name}}\n```';
+    const body = 'Date: {{date}}\nBy: {{name}}\nIn code: `{{date}}` and {{ something }}\n```\n{{name}}\n```\n````md\n```\n{{name}}\n```\n````';
     const template = await w.page(w.owner, { title: 'Meeting', body });
     await w.owner.patch(`/pages/${template}`, { template: true });
     const inZone = () => new Intl.DateTimeFormat('de-DE', { dateStyle: 'long', timeZone: 'Pacific/Kiritimati' }).format(new Date());
@@ -439,6 +439,7 @@ describe('files, public links, import and export', () => {
     assert.ok(filled.includes('By: Olga Owner'), filled);
     assert.ok(filled.includes('In code: `{{date}}` and {{ something }}'), filled);
     assert.ok(filled.includes('```\n{{name}}\n```'), filled);
+    assert.ok(filled.endsWith('````md\n```\n{{name}}\n```\n````'), filled);
     assert.equal((await w.owner.get(`/pages/${template}`)).data.body, body, 'the template still shows the placeholders');
     const copy = await w.page(w.owner, { title: 'Meeting (copy)', from: template });
     assert.equal((await w.owner.get(`/pages/${copy}`)).data.body, body, 'a plain copy is not filled in');

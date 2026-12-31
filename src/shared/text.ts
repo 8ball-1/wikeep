@@ -14,7 +14,7 @@ const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
 
 /** Replaces fenced and inline code with spaces, so links inside code are not treated as links. */
-function withoutCode(md: string): string {
+export function withoutCode(md: string): string {
   return md
     .replace(/^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[`~]*[ \t]*$|(?![\s\S]))/gm, (m) => m.replace(/[^\n]/g, ' '))
     .replace(/(`+)(?!`)[^\n]*?[^`]\1(?!`)/g, (m) => ' '.repeat(m.length));

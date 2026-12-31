@@ -4,7 +4,7 @@ import { type Db, LIST, marks, newId } from './db.ts';
 import { type Live, MAX_BODY, type SaveOptions } from './live.ts';
 import { Search } from './search.ts';
 import { Versions } from './versions.ts';
-import { type Fresh, freshness, pageLinks } from '../shared/text.ts';
+import { type Fresh, freshness, pageLinks, withoutCode } from '../shared/text.ts';
 
 /** Something changed that open browsers may be showing. Who is told is worked out at the moment of telling, because that can change too. */
 export type Event =
@@ -31,9 +31,9 @@ function fillTemplate(body: string, name: string, locale?: string, timeZone?: st
   let date: string;
   try { date = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone }).format(new Date()); }
   catch { date = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date()); }
-  const fill = (text: string) => text.replace(/\{\{\s*(date|name)\s*\}\}/g, (_m, what: string) => (what === 'date' ? date : name));
-  return body.split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*$|^~~~[^\n]*\n[\s\S]*?^~~~[ \t]*$|``[\s\S]*?``|`[^`\n]*`)/m)
-    .map((part, i) => (i % 2 ? part : fill(part))).join('');
+  let out = ''; let at = 0;
+  for (const m of withoutCode(body).matchAll(/\{\{ ?(date|name) ?\}\}/g)) { out += body.slice(at, m.index) + (m[1] === 'date' ? date : name); at = m.index + m[0].length; }
+  return out + body.slice(at);
 }
 
 export class Pages {
