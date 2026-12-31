@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import { Db } from '../src/server/db.ts';
 import { backup } from '../src/server/files.ts';
 import { merge } from '../src/server/pages.ts';
-import { freshness, headingId, pageLinks, setTask, smallestEdit } from '../src/shared/text.ts';
+import { freshness, headingId, pageLinks, uniqueHeadingId, setTask, smallestEdit } from '../src/shared/text.ts';
 import { Typist, type Who, until, wiki } from './helpers.ts';
 
 type Wiki = Awaited<ReturnType<typeof wiki>>;
