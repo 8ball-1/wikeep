@@ -351,15 +351,32 @@ function Reply({ page, thread }: { page: Page; thread: string }) {
   const [on, setOn] = useState(false);
   return on ? <Say page={page} thread={thread} onSent={() => setOn(false)} /> : <button type="button" class="link" onClick={() => setOn(true)}>{t('Reply')}</button>;
 }
+/** Scrolls to the words of a comment. Bold text, links and code split a sentence into pieces, so this reads the page as one text and remembers which piece each letter came from. */
 function findText(quote: string) {
   const root = document.querySelector('.paper .prose');
   if (!root) return;
+  // Only letters and numbers count, so line breaks, and marks that an AI tool may quote from the Markdown, make no difference.
+  const skip = /[\p{L}\p{N}]/u.test(quote) ? /[^\p{L}\p{N}\p{M}]/u : /\s/;
+  const bare = (s: string) => [...s.toLowerCase()].filter((c) => !skip.test(c));
+  let text = '';
+  const pieces: { from: number; el: HTMLElement }[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const start = quote.slice(0, 40).toLowerCase();
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if ((n.textContent ?? '').replace(/\s+/g, ' ').toLowerCase().includes(start.slice(0, Math.max(8, Math.min(start.length, (n.textContent ?? '').trim().length))))) { const el = n.parentElement!; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); return; }
+    const el = n.parentElement!;
+    if (el.closest('.copy, .anchor, svg, style')) continue;
+    const more = bare(n.textContent ?? '').join('');
+    if (more) pieces.push({ from: text.length, el });
+    text += more;
   }
-  toast(t('Those words are no longer on the page.'));
+  const words = bare(quote).join('');
+  // Someone may have changed the end of a long passage since. Its beginning is still the right place.
+  const start = bare(quote.slice(0, 40)).join('');
+  const [at, length] = text.includes(words) ? [text.indexOf(words), words.length] : [text.indexOf(start), start.length];
+  if (!length || at < 0) { toast(t('Those words are no longer on the page.')); return; }
+  const found = pieces.filter((p, n) => p.from < at + length && (pieces[n + 1]?.from ?? text.length) > at);
+  const blocks = new Set(found.map((p) => p.el.closest<HTMLElement>('p, li, h1, h2, h3, h4, h5, h6, td, th, pre, summary') ?? p.el));
+  [...blocks][0]!.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  for (const el of blocks) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); }
 }
 
 // ---------- history and suggestions ----------
