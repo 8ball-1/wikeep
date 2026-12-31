@@ -541,6 +541,75 @@ try {
     await olga.locator('.map canvas').waitFor();
     await olga.waitForTimeout(1500);
     await shot(olga, 'map');
+    // Where the map has something on it, and the middle of one page's dot, from the pixels it drew.
+    const drawn = (who) => who.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const el = document.querySelector('.map canvas');
+      const { width: w, height: h, data } = el.getContext('2d').getImageData(0, 0, el.width, el.height);
+      const q = el.width / el.clientWidth;
+      const ink = (x, y) => data[(y * w + x) * 4 + 3] > 0;
+      let [left, right, top, bottom] = [w, 0, h, 0];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ink(x, y)) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
+      let dot = null;
+      const r = Math.round(3 * q);
+      for (let y = r; y < h - r && !dot; y++) for (let x = r; x < w - r && !dot; x++) { let full = true; for (let i = -r; i <= r && full; i++) for (let j = -r; j <= r && full; j++) full = data[((y + i) * w + x + j) * 4 + 3] === 255; if (full) dot = { x: x / q, y: y / q }; }
+      const box = el.getBoundingClientRect();
+      return { x: left / q, y: top / q, wide: (right - left) / q, high: (bottom - top) / q, dot: dot && { x: dot.x + box.x, y: dot.y + box.y } };
+    });
+    // The pages push each other apart for a few seconds first. Wait until the picture stays the same.
+    const settled = (who) => wait(() => who.evaluate(async () => { const el = document.querySelector('.map canvas'); const was = el.toDataURL(); await new Promise((r) => setTimeout(r, 200)); return el.toDataURL() === was; }), 'the map to come to rest', 20_000);
+    await settled(olga);
+    const start = await drawn(olga);
+    await olga.getByRole('button', { name: 'Smaller' }).click();
+    const small = await drawn(olga);
+    assert.ok(small.wide < start.wide * 0.95, `smaller: ${start.wide} to ${small.wide}`);
+    await olga.locator('.map canvas').focus();
+    await olga.keyboard.press('+');
+    const again = await drawn(olga);
+    assert.ok(Math.abs(again.wide - start.wide) < 6, `the same again: ${start.wide} to ${again.wide}`);
+    await olga.keyboard.press('-');
+    const before = await drawn(olga);
+    await olga.keyboard.press('ArrowRight');
+    await olga.keyboard.press('ArrowDown');
+    const after = await drawn(olga);
+    assert.deepEqual([Math.round(before.x - after.x), Math.round(before.y - after.y)], [60, 60]);
+    for (let i = 0; i < 12; i++) await olga.keyboard.press('ArrowRight');
+    await olga.getByRole('button', { name: 'Whole map' }).click();
+    const all = await drawn(olga);
+    const size = await olga.locator('.map canvas').boundingBox();
+    assert.ok(all.x > 0 && all.y > 0 && all.x + all.wide < size.width - 1 && all.y + all.high < size.height - 1, 'everything fits');
+    await shot(olga, 'map-all');
+    // Dragging a page moves it, and a click opens it.
+    await olga.mouse.move(all.dot.x, all.dot.y);
+    await olga.mouse.down();
+    await olga.mouse.move(all.dot.x - 40, all.dot.y - 30, { steps: 4 });
+    await olga.mouse.up();
+    assert.match(olga.url(), /\/map\//, 'dragging opens nothing');
+    await settled(olga);
+    await olga.getByRole('button', { name: 'Whole map' }).click();
+    const { dot } = await drawn(olga);
+    await olga.mouse.click(dot.x, dot.y);
+    await olga.waitForURL(/\/p\//);
+    // Two fingers on a phone.
+    const touch = await person({ viewport: { width: 390, height: 844 }, storageState: await olga.context().storageState(), hasTouch: true, isMobile: true });
+    await touch.goto(`${base}/map/${space}`);
+    await touch.locator('.map canvas').waitFor();
+    await settled(touch);
+    const last = await touch.getByRole('button', { name: 'Whole map' }).boundingBox();
+    assert.ok(last.y + last.height <= 844, 'the buttons are on the screen');
+    const one = await drawn(touch);
+    const wire = await touch.context().newCDPSession(touch);
+    const box = await touch.locator('.map canvas').boundingBox();
+    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+    const fingers = (type, apart) => wire.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: cx - apart, y: cy, id: 1 }, { x: cx + apart, y: cy, id: 2 }] });
+    await fingers('touchStart', 100);
+    for (const apart of [90, 80, 70, 60, 50]) await fingers('touchMove', apart);
+    await fingers('touchEnd');
+    const two = await drawn(touch);
+    assert.ok(two.high < one.high * 0.75, `two fingers: ${one.high} to ${two.high}`);
+    assert.match(touch.url(), /\/map\//, 'and no page opens');
+    await shot(touch, 'map-phone');
+    await touch.context().close();
     await mia.goto(`${base}${url}`);
     await mia.getByRole('button', { name: /Comments/ }).first().click();
     await mia.getByRole('button', { name: 'Add a reaction' }).first().click();
