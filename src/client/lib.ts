@@ -139,6 +139,22 @@ export function toast(text: string, opts: { bad?: boolean; undo?: () => void } =
   set({ toast: { id, text, ...opts } });
   setTimeout(() => { if (state.toast?.id === id) set({ toast: null }); }, opts.undo ? 8000 : opts.bad ? 6000 : 3000);
 }
+/** Copies text and says whether it worked. Browsers only offer the clipboard on https and localhost, so on a plain http address this selects the text in a hidden field and copies that. */
+export async function toClipboard(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the other way */ }
+  const before = document.activeElement as HTMLElement | null;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true; // no keyboard on a phone
+  field.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px';
+  document.body.append(field);
+  field.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
+  field.remove();
+  before?.focus?.({ preventScroll: true });
+  return ok;
+}
 /** Runs something that may fail and says so in plain words. */
 export async function attempt<T>(run: () => Promise<T>, done?: string): Promise<T | undefined> {
   try { const r = await run(); if (done) toast(done); return r; } catch (e) { toast((e as Error).message, { bad: true }); return undefined; }

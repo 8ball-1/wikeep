@@ -407,6 +407,32 @@ try {
     const svg = await olga.evaluate(() => fetch(document.querySelector('.cm-drawing img').src).then((r) => r.text()));
     assert.equal((svg.match(/<rect|<path/g) ?? []).length >= 2, true);
   });
+  await step('copies on a plain http address, where the browser offers no clipboard', async () => {
+    const http = await person({ storageState: await olga.context().storageState() });
+    await http.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'clipboard', { value: undefined }); });
+    const id = await make('Copy me', 'Some **text**\n\n```\nnpm start\n```');
+    await http.goto(`${base}/p/${id}`);
+    const pick = async (name) => { await http.getByRole('button', { name: 'More', exact: true }).click(); await http.getByRole('menuitem', { name }).click(); };
+    const pasted = async () => { const box = http.getByRole('textbox', { name: 'Comment' }); await box.fill(''); await box.press('ControlOrMeta+v'); return box.inputValue(); };
+    await http.getByRole('button', { name: 'Comments' }).click();
+    await pick('Copy link');
+    await http.getByText('Link copied').waitFor();
+    assert.equal(await pasted(), `${base}/p/${id}`);
+    await pick('Copy as Markdown');
+    await http.getByText('Copied', { exact: true }).waitFor();
+    assert.equal(await pasted(), '# Copy me\n\nSome **text**\n\n```\nnpm start\n```');
+    await http.locator('.code .copy').click();
+    await http.locator('.code .copy', { hasText: 'Copied' }).waitFor();
+    assert.equal((await pasted()).trim(), 'npm start');
+    // And if the old way is not allowed either, the text is there to copy by hand.
+    await http.evaluate(() => { document.execCommand = () => false; });
+    await pick('Copy link');
+    const field = http.getByRole('dialog', { name: 'Press Ctrl C to copy' }).getByRole('textbox', { name: 'Text to copy' });
+    assert.equal(await field.inputValue(), `${base}/p/${id}`);
+    assert.equal(await field.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)), `${base}/p/${id}`);
+    await shot(http, 'copy-by-hand');
+    await http.context().close();
+  });
   await step('shows the map of links, a person, and who reacted', async () => {
     const space = await olga.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.spaces[0].id));
     await olga.goto(`${base}/map/${space}`);
